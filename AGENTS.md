@@ -42,3 +42,14 @@ This version has breaking changes — APIs, conventions, and file structure may 
   (e.g. "barang 30.000 dipotong 2.000 jadi 28.000 per pcs").
 - Ask only what the client must answer; no technical details (tables, code, ids).
 - Plain text, no blockquote or box. Acks: "okeoke luk", "okok luk noted, on it thankyou".
+- Tone: soft and polite, never blunt (user rewrote my draft 2026-12-02, "too strict and kasar"). Casual is fine, curt is not.
+  - Explain what a screen is for, not what it is "not for": "untuk konfirmasi stok itu bukan untuk info stok real namun
+    fungsinya cuma cek ..." instead of "itu bukan buat tau stok real".
+  - No commands or "ga tau": "perlu dihitung fisik dulu" instead of "ya hitung fisik dulu"; "admin bisa koreksi" instead
+    of "admin yg koreksi"; "cocok atau tidak" instead of "cocok ga".
+  - Use "untuk", "namun", "dalam sistem", "tercatat"; keep the explanation in short plain steps (staff does X, then Y).
+  - Open a first reply with a short hold ("bentar ya luk, ntar tak cek nya") and close an explanation with a soft check:
+    "kurang lebih gitu luk, apa perlu disesuaikan?".
+  - Dates, schedules and go-live promises are the user's call: never invent a date or commit to one for him. If it isn't
+    decided, say it is being discussed first ("sek ya rundingan dulu") and answer later.
+  - Don't promise extra work ("nanti aku cek ...") the user hasn't agreed to.
