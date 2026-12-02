@@ -84,6 +84,10 @@ To calibrate: print one label, if the number still touches the bottom lower the 
 2. Name wraps to 2 lines in Arial 6.5pt; fits the longest active name (50 chars) on the 36 x 18.2 mm label.
    "Print A4" still prints the name on one line (old Rpt_PrintOpname, not in the complaint).
 3. Search list shows "Stok: N".
+4. Round 2 (2 Dec): every other roll row came out blank, margins too tight. Roll measured by Luki: label ~15 mm tall,
+   ~2.5 mm gap, ~18 mm pitch, ~33.5 mm wide, 3 across. Printer: Zebra GT820 (driver ZDesigner GT800 EPL), Chrome's Paper
+   size box is empty. Page now 108 x 17.8 mm (was 18.2), side padding 2 mm; the centered block + "Geser vertikal" offset of 23 Nov stay. Not verified
+   on the printer: Luki retests 6 pcs. If rows are still blank: set a 108 x 18 mm label size in the driver, else one tall page.
 
 ## Sales Monitoring, round 2 (doc, 23 Nov): 3 points
 1. "Void & unvoid diminta alasan, tapi alasan tidak keluar dimanapun": **done, live (`8feb088`), green with note**. The

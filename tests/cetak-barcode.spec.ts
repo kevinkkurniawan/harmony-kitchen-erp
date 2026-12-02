@@ -294,7 +294,7 @@ test.describe('Menu 4: Cetak Barcode — label layout (mocked)', () => {
     await expect(cells.nth(1)).not.toContainText('ERS-13');
 
     // Every label: the name wraps into at most 2 lines with nothing hidden for real names (<= 50 chars),
-    // and the name, bars, number and price stay inside the 18.2 mm cell
+    // and the name, bars, number and price stay inside the 17.8 mm cell
     const fit = await cells.evaluateAll((els) => els.slice(0, 2).map((cell) => {
       const name = cell.querySelector('[data-testid="label-name"]') as HTMLElement;
       const lineH = parseFloat(getComputedStyle(name).lineHeight);
@@ -336,7 +336,7 @@ test.describe('Menu 4: Cetak Barcode — label layout (mocked)', () => {
       return { top: b.top - c.top, bottom: c.bottom - b.bottom };
     });
 
-    // 0 mm: the block sits in the middle of the 18.2 mm label (within 0.4 mm)
+    // 0 mm: the block sits in the middle of the 17.8 mm label (within 0.4 mm)
     await offset.fill('0');
     await page.click('button:has-text("Barcode Print w/o Price")');
     await page.emulateMedia({ media: 'print' });

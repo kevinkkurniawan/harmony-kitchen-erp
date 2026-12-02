@@ -467,7 +467,9 @@ export default function BarcodePrintManager({ isDark, onBack }: BarcodePrintMana
       <style>{printLayout === 'a4' ? A4_PRINT_CSS : `
         @media print {
           @page {
-            size: 108mm 18.2mm;
+            /* Real roll (Luki's ruler photo, 2 Dec): label ~15 mm + gap ~3 mm = ~18 mm pitch. A page taller than the pitch
+               (or the driver rounding it up) makes the printer feed one extra label: every other row came out blank */
+            size: 108mm 17.8mm;
             margin: 0;
           }
           body {
@@ -489,8 +491,8 @@ export default function BarcodePrintManager({ isDark, onBack }: BarcodePrintMana
           }
           .barcode-label-row {
             width: 108mm !important;
-            height: 18.2mm !important;
-            max-height: 18.2mm !important;
+            height: 17.8mm !important;
+            max-height: 17.8mm !important;
             page-break-after: always !important;
             box-sizing: border-box !important;
             display: grid !important;
@@ -500,10 +502,10 @@ export default function BarcodePrintManager({ isDark, onBack }: BarcodePrintMana
           }
           .barcode-label-cell {
             width: 36mm !important;
-            height: 18.2mm !important;
-            max-height: 18.2mm !important;
+            height: 17.8mm !important;
+            max-height: 17.8mm !important;
             box-sizing: border-box !important;
-            padding: 0 1.5mm !important;
+            padding: 0 2mm !important;
             display: flex !important;
             flex-direction: column !important;
             /* Name + barcode + number are one block centered on the label (the block is shifted by the
