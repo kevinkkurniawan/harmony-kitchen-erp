@@ -111,7 +111,7 @@ function A4LabelSheet({ labels }: { labels: LabelItem[] }) {
 const noopSubscribe = () => () => {};
 const LABEL_SIZE = '108x18-3col';
 const OFFSET_STORAGE_KEY = 'barcodeLabelOffsetMm';
-const DEFAULT_OFFSET_MM = -2;
+const DEFAULT_OFFSET_MM = 0;
 
 /** Old ".: Barcode Print List :." panel of Master_Data.Frm_InvList: list Barcode | Inventory No | Qty and the print buttons. */
 export default function BarcodePrintManager({ isDark, onBack }: BarcodePrintManagerProps) {
@@ -467,9 +467,10 @@ export default function BarcodePrintManager({ isDark, onBack }: BarcodePrintMana
       <style>{printLayout === 'a4' ? A4_PRINT_CSS : `
         @media print {
           @page {
-            /* Real roll (Luki's ruler photo, 2 Dec): label ~15 mm + gap ~3 mm = ~18 mm pitch. A page taller than the pitch
-               (or the driver rounding it up) makes the printer feed one extra label: every other row came out blank */
-            size: 108mm 17.8mm;
+            /* Real roll (Luki's ruler photo, 2 Dec): label 15 mm + gap ~3 mm. The page is the label only; the printer driver
+               ("Gap/Mark Height" 3 mm, stock height 15 mm) adds the gap. A taller page or a bigger driver gap makes the
+               printer feed one extra label: every other row came out blank */
+            size: 108mm 15mm;
             margin: 0;
           }
           body {
@@ -491,8 +492,8 @@ export default function BarcodePrintManager({ isDark, onBack }: BarcodePrintMana
           }
           .barcode-label-row {
             width: 108mm !important;
-            height: 17.8mm !important;
-            max-height: 17.8mm !important;
+            height: 15mm !important;
+            max-height: 15mm !important;
             page-break-after: always !important;
             box-sizing: border-box !important;
             display: grid !important;
@@ -502,8 +503,8 @@ export default function BarcodePrintManager({ isDark, onBack }: BarcodePrintMana
           }
           .barcode-label-cell {
             width: 36mm !important;
-            height: 17.8mm !important;
-            max-height: 17.8mm !important;
+            height: 15mm !important;
+            max-height: 15mm !important;
             box-sizing: border-box !important;
             padding: 0 2mm !important;
             display: flex !important;
@@ -591,7 +592,7 @@ export default function BarcodePrintManager({ isDark, onBack }: BarcodePrintMana
                       <div
                         data-testid="label-name"
                         style={{
-                          fontFamily: 'Arial, Helvetica, sans-serif', fontSize: '6.5pt', fontWeight: 'bold', lineHeight: 1.1, width: '100%', overflow: 'hidden',
+                          fontFamily: 'Arial, Helvetica, sans-serif', fontSize: includePrice ? '6pt' : '6.5pt', fontWeight: 'bold', lineHeight: 1.1, width: '100%', overflow: 'hidden',
                           display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflowWrap: 'anywhere',
                         }}
                       >
@@ -600,7 +601,7 @@ export default function BarcodePrintManager({ isDark, onBack }: BarcodePrintMana
   
                       <div style={{ width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', margin: '0.4mm 0' }}>
                         <div style={{ width: '96%' }}>
-                          <BarcodeBars value={prod.barcode || prod.inventoryNo} height="5mm" />
+                          <BarcodeBars value={prod.barcode || prod.inventoryNo} height={includePrice ? '3.5mm' : '5mm'} />
                         </div>
                         <div data-testid="label-digits" style={{ fontSize: '6pt', fontWeight: 'bold', letterSpacing: '0.5px', lineHeight: 1, whiteSpace: 'nowrap' }}>
                           {prod.barcode || prod.inventoryNo}

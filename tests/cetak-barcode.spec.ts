@@ -294,7 +294,7 @@ test.describe('Menu 4: Cetak Barcode — label layout (mocked)', () => {
     await expect(cells.nth(1)).not.toContainText('ERS-13');
 
     // Every label: the name wraps into at most 2 lines with nothing hidden for real names (<= 50 chars),
-    // and the name, bars, number and price stay inside the 17.8 mm cell
+    // and the name, bars, number and price stay inside the 15 mm cell
     const fit = await cells.evaluateAll((els) => els.slice(0, 2).map((cell) => {
       const name = cell.querySelector('[data-testid="label-name"]') as HTMLElement;
       const lineH = parseFloat(getComputedStyle(name).lineHeight);
@@ -318,8 +318,8 @@ test.describe('Menu 4: Cetak Barcode — label layout (mocked)', () => {
       expect(f.lines).toBeLessThanOrEqual(2);
       expect(f.nameCut).toBe(false);
       expect(f.digitsCut).toBe(false);
-      expect(f.slack).toBeGreaterThan(5.7); // even with the price line
-      expect(f.digitsSlack).toBeGreaterThan(19); // ~5 mm under the number
+      expect(f.slack).toBeGreaterThan(2); // ~0.5 mm left under the block even with the price line
+      expect(f.digitsSlack).toBeGreaterThan(2); // the number stays inside the label
       expect(f.overflow).toBe(false);
     }
   });
@@ -327,7 +327,7 @@ test.describe('Menu 4: Cetak Barcode — label layout (mocked)', () => {
   test('9b. Name + barcode + number are centered on the label; "Geser vertikal" moves them and is remembered', async ({ page }) => {
     await page.evaluate(() => { window.print = () => {}; });
     const offset = page.getByLabel('Geser vertikal (mm)');
-    await expect(offset).toHaveValue('-2'); // default: a printer feeds the label ~3.5 mm low
+    await expect(offset).toHaveValue('0'); // default: no nudge once the driver label size and gap are right
 
     const gaps = async () => page.locator('#print-label-area .barcode-label-cell').first().evaluate((cell) => {
       const block = cell.querySelector('[data-testid="label-block"]') as HTMLElement;
@@ -336,7 +336,7 @@ test.describe('Menu 4: Cetak Barcode — label layout (mocked)', () => {
       return { top: b.top - c.top, bottom: c.bottom - b.bottom };
     });
 
-    // 0 mm: the block sits in the middle of the 17.8 mm label (within 0.4 mm)
+    // 0 mm: the block sits in the middle of the 15 mm label (within 0.4 mm)
     await offset.fill('0');
     await page.click('button:has-text("Barcode Print w/o Price")');
     await page.emulateMedia({ media: 'print' });
@@ -348,7 +348,7 @@ test.describe('Menu 4: Cetak Barcode — label layout (mocked)', () => {
     await offset.fill('-2');
     await page.emulateMedia({ media: 'print' });
     const moved = await gaps();
-    expect(centered.top - moved.top).toBeGreaterThan(7);
+    expect(centered.top - moved.top).toBeGreaterThan(6);
     expect(centered.top - moved.top).toBeLessThan(8);
     await page.emulateMedia({ media: 'screen' });
     await offset.fill('-3');
