@@ -1,7 +1,10 @@
 // Settings screen: `hk-sync.exe --config` serves a small page on 127.0.0.1 and opens it in the browser.
 // From there the store can fill in the connections, test them, and start the sync as a Windows task.
 // Values are saved to hk-sync.env next to the exe. Connection tests and setup run the agent itself
-// (`--check`, `--setup`) as a child process with the entered values.
+// (`--check`, `--setup`, `--reverse --dry-run`) as a child process with the entered values.
+//
+// Direction: "to-new-app" is the trial-period mirror (legacy -> new app every few minutes). "to-legacy" is for
+// after the store moved to the new app: legacy becomes a backup, filled from the new app once a night.
 
 import { execFile, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -13,13 +16,14 @@ import { BASE_DIR, ENV_FILE, PACKAGED } from './env.mjs';
 const TASK_NAME = 'Harmony Kitchen Sync';
 const FIELDS = [
   'MSSQL_SERVER', 'MSSQL_PORT', 'MSSQL_DATABASE', 'MSSQL_USER', 'MSSQL_PASSWORD',
-  'DATABASE_URL', 'SYNC_INTERVAL_MINUTES',
+  'DATABASE_URL', 'SYNC_INTERVAL_MINUTES', 'SYNC_DIRECTION', 'NIGHTLY_AT',
 ];
 const SECRETS = ['MSSQL_PASSWORD', 'DATABASE_URL'];
 const DEFAULTS = {
   MSSQL_PORT: '1433', MSSQL_DATABASE: 'db_Harmony', MSSQL_ENCRYPT: 'false', MSSQL_TRUST_CERT: 'true',
   PG_SSL: 'true', PG_SSL_REJECT_UNAUTHORIZED: 'false', TRIAL_ID_START: '900000000',
   SYNC_INTERVAL_MINUTES: '5', FULL_EVERY_MINUTES: '60', RECENT_DAYS: '7',
+  SYNC_DIRECTION: 'to-new-app', NIGHTLY_AT: '23:00',
 };
 
 const readSettings = () => ({
@@ -44,9 +48,10 @@ function writeSettings(values) {
   writeFileSync(ENV_FILE, `${lines.join('\r\n')}\r\n`);
 }
 
-// Runs the agent with one option and the given settings; resolves with its exit code and output.
+// Runs the agent with the given option(s) and settings; resolves with its exit code and output.
 function runAgent(option, values) {
-  const args = PACKAGED ? [option] : [process.argv[1], option];
+  const opts = [option].flat();
+  const args = PACKAGED ? opts : [process.argv[1], ...opts];
   return new Promise((resolve) => {
     const child = spawn(process.execPath, args, { env: { ...process.env, ...values }, cwd: BASE_DIR });
     let output = '';
@@ -118,6 +123,23 @@ export async function runConfig() {
         writeSettings(values);
         const check = await runAgent('--check', values);
         if (!check.ok) return send(200, check);
+        if (values.SYNC_DIRECTION === 'to-legacy') {
+          // shows what tonight's pass would change; writes nothing
+          const preview = await runAgent(['--reverse', '--dry-run'], values);
+          if (!preview.ok) return send(200, preview);
+          const task = await registerTask();
+          if (!task.ok) {
+            return send(200, { ok: false, output: `Could not register the Windows task. Run install.bat as administrator.
+${task.output}` });
+          }
+          return send(200, {
+            ok: true,
+            output: `${preview.output}
+
+The backup copy is set up: every night at ${values.NIGHTLY_AT} the new app is copied into the current system. It starts with Windows.
+Log: ${BASE_DIR}\hk-sync.log`,
+          });
+        }
         const setup = await runAgent('--setup', values);
         if (!setup.ok) return send(200, setup);
         const task = await registerTask();
@@ -158,6 +180,8 @@ const PAGE = `<!doctype html>
   legend { font-weight:600; padding:0 6px; }
   label { display:block; margin:0 0 12px; font-weight:500; }
   label small { display:block; color:var(--muted); font-weight:400; }
+  select { width:100%; margin-top:4px; padding:8px 10px; border:1px solid var(--line); border-radius:6px; font:inherit; background:#fff; }
+  body.to-legacy .to-new-app, body:not(.to-legacy) .to-legacy { display:none; }
   input { width:100%; margin-top:4px; padding:8px 10px; border:1px solid var(--line); border-radius:6px; font:inherit; }
   .row { display:grid; grid-template-columns: 2fr 1fr; gap:12px; }
   .buttons { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0 16px; }
@@ -170,21 +194,29 @@ const PAGE = `<!doctype html>
 </style></head>
 <body><main>
 <h1>Harmony Kitchen Sync</h1>
-<p class="lead">Copies the store's current system into the new app's database every few minutes. It only reads from SQL Server.</p>
+<p class="lead">Keeps the store's current system (SQL Server) and the new app's database in step.</p>
 <form id="f">
+<fieldset><legend>Direction</legend>
+  <label>Copy
+    <select name="SYNC_DIRECTION">
+      <option value="to-new-app">Current system to new app, every few minutes (trial period)</option>
+      <option value="to-legacy">New app to current system, once a night (after moving to the new app)</option>
+    </select></label>
+  <label class="to-legacy">Every night at<small>Store time, after closing (HH:MM)</small><input name="NIGHTLY_AT" placeholder="23:00"></label>
+</fieldset>
 <fieldset><legend>Current system (SQL Server on the ERP PC)</legend>
   <div class="row">
     <label>Server<small>ERP PC name or IP address</small><input name="MSSQL_SERVER" required></label>
     <label>Port<small>&nbsp;</small><input name="MSSQL_PORT" inputmode="numeric"></label>
   </div>
   <label>Database<input name="MSSQL_DATABASE" required></label>
-  <label>Login<small>The read-only login created for the sync</small><input name="MSSQL_USER" required autocomplete="off"></label>
+  <label>Login<small class="to-new-app">The read-only login created for the sync</small><small class="to-legacy">The login with write access (hk_sync_writer)</small><input name="MSSQL_USER" required autocomplete="off"></label>
   <label>Password<small id="pw-note"></small><input name="MSSQL_PASSWORD" type="password" autocomplete="new-password"></label>
 </fieldset>
 <fieldset><legend>New app (Supabase)</legend>
   <label>Connection string<small id="url-note">From Supabase: Connect, Session pooler. Starts with postgresql://</small>
     <input name="DATABASE_URL" type="password" autocomplete="off"></label>
-  <label>Sync every (minutes)<input name="SYNC_INTERVAL_MINUTES" inputmode="numeric"></label>
+  <label class="to-new-app">Sync every (minutes)<input name="SYNC_INTERVAL_MINUTES" inputmode="numeric"></label>
 </fieldset>
 </form>
 <div class="buttons">
@@ -193,7 +225,8 @@ const PAGE = `<!doctype html>
   <button id="start" class="primary">Save and start sync</button>
   <button id="close">Close</button>
 </div>
-<p class="warn">Starting the sync copies everything and replaces what the new app's database holds for the synced tables.</p>
+<p class="warn to-new-app">Starting the sync copies everything and replaces what the new app's database holds for the synced tables.</p>
+<p class="warn to-legacy">Each night the current system is made to match the new app for the synced tables. Make a full backup of it first.</p>
 <div id="status"></div>
 <pre id="out"></pre>
 </main>
@@ -203,8 +236,12 @@ const f = document.getElementById('f'), out = document.getElementById('out'), st
 const api = (path, body) => fetch(path, { method: body ? 'POST' : 'GET', headers: { 'x-token': T, 'Content-Type': 'application/json' },
   body: body ? JSON.stringify(body) : undefined }).then(r => r.json());
 const values = () => Object.fromEntries(new FormData(f));
+const dir = f.elements.SYNC_DIRECTION;
+const showDir = () => document.body.classList.toggle('to-legacy', dir.value === 'to-legacy');
+dir.onchange = showDir;
 api('/api/settings').then(s => {
   for (const [k, v] of Object.entries(s)) if (f.elements[k]) f.elements[k].value = v;
+  showDir();
   if (s.saved.MSSQL_PASSWORD) document.getElementById('pw-note').textContent = 'Saved. Leave blank to keep it.';
   if (s.saved.DATABASE_URL) document.getElementById('url-note').textContent = 'Saved. Leave blank to keep it.';
 });
@@ -223,8 +260,11 @@ async function run(path, busy, confirmText) {
 }
 document.getElementById('test').onclick = () => run('/api/test', 'Testing connections...');
 document.getElementById('save').onclick = () => run('/api/save', 'Saving...');
-document.getElementById('start').onclick = () => run('/api/start', 'Checking, preparing and starting...',
-  'Start the sync now? The first run replaces what the new app holds for the synced tables.');
+document.getElementById('start').onclick = () => dir.value === 'to-legacy'
+  ? run('/api/start', 'Checking and comparing both databases...',
+      'Set up the nightly copy from the new app into the current system? Make sure the old sync is uninstalled and the current system is backed up.')
+  : run('/api/start', 'Checking, preparing and starting...',
+      'Start the sync now? The first run replaces what the new app holds for the synced tables.');
 document.getElementById('close').onclick = () => api('/api/close', {}).finally(() => { document.body.innerHTML = '<main><p>You can close this tab.</p></main>'; });
 </script>
 </body></html>`;

@@ -7,6 +7,12 @@
 //   hk-sync.exe --setup    move new-app ids to the trial range, then exit
 //   hk-sync.exe --once     one pass, then exit
 //   hk-sync.exe --full     one full pass, then exit
+//   hk-sync.exe --reverse [--dry-run]   one pass the other way, new app -> legacy (see reverse.mjs)
+//   hk-sync.exe --backup-file           write a full backup file of the new app's database now (see runDump)
+//
+// SYNC_DIRECTION=to-legacy (after the store moved to the new app) turns the agent around: run with no option it
+// copies the new app into legacy once a night at NIGHTLY_AT, and the legacy -> new app options are refused,
+// so the old direction can never overwrite what the store entered in the new app.
 //
 // Settings come from hk-sync.env next to the exe (or .env next to sync.mjs), see env.mjs.
 //
@@ -26,6 +32,7 @@ import { join } from 'node:path';
 import sql from 'mssql';
 import pg from 'pg';
 import { TABLES } from './tables.mjs';
+import { msUntil, runDump, runReverse } from './reverse.mjs';
 
 const env = process.env;
 const TRIAL_ID_START = Number(env.TRIAL_ID_START ?? 900000000);
@@ -36,6 +43,8 @@ const CACHE_FILE = env.CACHE_FILE ?? join(BASE_DIR, 'sync-cache.json');
 const LOG_FILE = join(BASE_DIR, 'hk-sync.log');
 const MAX_PARAMS = 60000; // Postgres allows 65535 bind parameters per statement
 const LOCK_ID = 727274; // pg advisory lock, keeps two agents from running at once
+const TO_LEGACY = env.SYNC_DIRECTION === 'to-legacy';
+const NIGHTLY_AT = env.NIGHTLY_AT ?? '23:00';
 
 // The packaged exe runs as a scheduled task with no console, so it also logs to hk-sync.log
 // (rolled over to hk-sync.log.1 at 5 MB).
@@ -463,10 +472,57 @@ async function runCheck() {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+const ctx = { legacyPool, pgPool, loadPlans, log };
+
+// Same advisory lock as runPass, so a forward and a reverse pass never overlap.
+async function withLock(fn) {
+  const lockClient = await pgPool.connect();
+  try {
+    const lock = await lockClient.query(`SELECT pg_try_advisory_lock($1) AS ok`, [LOCK_ID]);
+    if (!lock.rows[0].ok) {
+      log('another sync is running, skipping this pass');
+      return false;
+    }
+    try {
+      return await fn();
+    } finally {
+      await lockClient.query(`SELECT pg_advisory_unlock($1)`, [LOCK_ID]).catch(() => {});
+    }
+  } finally {
+    lockClient.release();
+  }
+}
+
+// to-legacy mode: one reverse pass a night. Started at boot like the forward agent.
+async function runNightly() {
+  log(`backup copy running: new app -> legacy every night at ${NIGHTLY_AT}`);
+  for (;;) {
+    await sleep(msUntil(NIGHTLY_AT));
+    for (let attempt = 1; attempt <= 6; attempt++) {
+      try {
+        await legacyPool.connect();
+        if (await withLock(() => runReverse(ctx))) break;
+      } catch (err) {
+        log(`reverse pass FAILED ${err.message}`);
+      }
+      if (attempt < 6) {
+        log('trying again in 10 minutes');
+        await sleep(10 * 60000);
+      }
+    }
+    try {
+      await runDump(ctx);
+    } catch (err) {
+      log(`backup file FAILED ${err.message}`);
+    }
+    await sleep(60000); // past the minute, so the next wait is a full day
+  }
+}
+
 async function main() {
   const args = process.argv.slice(2);
   if (args.includes('--help')) {
-    console.log('hk-sync [--config | --check | --setup | --once | --full]  (no option: run forever)');
+    console.log('hk-sync [--config | --check | --setup | --once | --full | --reverse [--dry-run]]  (no option: run forever)');
     console.log(`settings: ${ENV_FILE}`);
     return;
   }
@@ -476,6 +532,25 @@ async function main() {
     return runConfig();
   }
   if (args.includes('--check')) return runCheck();
+
+  if (args.includes('--backup-file')) {
+    if (!env.PG_DUMP || !env.BACKUP_DIR) log('backup file: set PG_DUMP and BACKUP_DIR first');
+    else if (!(await runDump(ctx))) process.exitCode = 1;
+    return;
+  }
+  if (args.includes('--reverse')) {
+    await legacyPool.connect();
+    if (!(await withLock(() => runReverse(ctx, { dryRun: args.includes('--dry-run') })))) process.exitCode = 1;
+    return;
+  }
+  if (TO_LEGACY) {
+    if (args.some((a) => ['--setup', '--once', '--full'].includes(a))) {
+      log('refused: SYNC_DIRECTION is to-legacy, so nothing is copied from legacy into the new app any more');
+      process.exitCode = 1;
+      return;
+    }
+    return runNightly();
+  }
   if (args.includes('--setup')) return runSetup();
 
   cache = await loadCache();
