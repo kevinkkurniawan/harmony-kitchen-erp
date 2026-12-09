@@ -129,15 +129,13 @@ export async function runConfig() {
           if (!preview.ok) return send(200, preview);
           const task = await registerTask();
           if (!task.ok) {
-            return send(200, { ok: false, output: `Could not register the Windows task. Run install.bat as administrator.
-${task.output}` });
+            return send(200, { ok: false, output: `Could not register the Windows task. Run install.bat as administrator.\n${task.output}` });
           }
           return send(200, {
             ok: true,
-            output: `${preview.output}
-
-The backup copy is set up: every night at ${values.NIGHTLY_AT} the new app is copied into the current system. It starts with Windows.
-Log: ${BASE_DIR}\hk-sync.log`,
+            output:
+              `${preview.output}\n\nThe backup copy is set up: every night at ${values.NIGHTLY_AT} the new app is copied ` +
+              `into the current system. It starts with Windows.\nLog: ${BASE_DIR}\\hk-sync.log`,
           });
         }
         const setup = await runAgent('--setup', values);
