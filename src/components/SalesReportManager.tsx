@@ -19,6 +19,8 @@ interface PeriodRow {
   cashSales: Num;
   qrisSales: Num;
   transferSales: Num;
+  shopeeSales?: Num;
+  tokopediaSales?: Num;
   cardSales: Num;
   debitSales: Num;
   creditSales: Num;
@@ -67,31 +69,39 @@ interface SalesReportManagerProps {
 type ReportKey = 'summary-month' | 'summary-custom' | 'harian' | 'harian-kasir' | 'monthly' | 'items' | 'summary';
 const NOTA_REPORTS: ReportKey[] = ['harian', 'harian-kasir'];
 
-/** Old report columns (Rpt_SalesMonthly): Tunai | Debit | Kredit | Qris | Lain-lain | Total Harian. */
+/**
+ * Old report columns (Rpt_SalesMonthly): Tunai | Debit | Kredit | Qris | Lain-lain | Total Harian, plus Transfer / Shopee /
+ * Tokopedia (the old POS had no such payment); Lain-lain keeps only payment types outside these.
+ */
 interface PayRow {
   key: string;
   tunai: number;
   debit: number;
   kredit: number;
   qris: number;
+  transfer: number;
+  shopee: number;
+  tokopedia: number;
   lain: number;
   total: number;
 }
 
-// Transfer and marketplace sales have no column in the old report: they count as Lain-lain
 function toPayRow(key: string, r: PeriodRow): PayRow {
   const tunai = Number(r.cashSales || 0);
   const debit = Number(r.debitSales || 0);
   const kredit = Number(r.creditSales || 0);
   const qris = Number(r.qrisSales || 0);
-  const lain = Number(r.transferSales || 0) + Number(r.otherSales || 0);
-  return { key, tunai, debit, kredit, qris, lain, total: tunai + debit + kredit + qris + lain };
+  const transfer = Number(r.transferSales || 0);
+  const shopee = Number(r.shopeeSales || 0);
+  const tokopedia = Number(r.tokopediaSales || 0);
+  const lain = Number(r.otherSales || 0);
+  return { key, tunai, debit, kredit, qris, transfer, shopee, tokopedia, lain, total: tunai + debit + kredit + qris + transfer + shopee + tokopedia + lain };
 }
 
-const PAY_KEYS = ['tunai', 'debit', 'kredit', 'qris', 'lain', 'total'] as const;
+const PAY_KEYS = ['tunai', 'debit', 'kredit', 'qris', 'transfer', 'shopee', 'tokopedia', 'lain', 'total'] as const;
 
 function sumPay(rows: PayRow[]) {
-  const t = { tunai: 0, debit: 0, kredit: 0, qris: 0, lain: 0, total: 0 };
+  const t = { tunai: 0, debit: 0, kredit: 0, qris: 0, transfer: 0, shopee: 0, tokopedia: 0, lain: 0, total: 0 };
   rows.forEach((r) => PAY_KEYS.forEach((k) => { t[k] += r[k]; }));
   return t;
 }
@@ -335,7 +345,11 @@ export default function SalesReportManager({ isDark, canViewPrice = false }: Sal
     { key: 'debit', caption: 'Debit', format: 'n0', footer: fmtN0(dailyTotals.debit) },
     { key: 'kredit', caption: 'Kredit', format: 'n0', footer: fmtN0(dailyTotals.kredit) },
     { key: 'qris', caption: 'Qris', format: 'n0', footer: fmtN0(dailyTotals.qris) },
-    { key: 'lain', caption: 'Lain-lain', format: 'n0', footer: fmtN0(dailyTotals.lain) },
+    { key: 'transfer', caption: 'Transfer', format: 'n0', footer: fmtN0(dailyTotals.transfer) },
+    { key: 'shopee', caption: 'Shopee', format: 'n0', footer: fmtN0(dailyTotals.shopee) },
+    { key: 'tokopedia', caption: 'Tokopedia', format: 'n0', footer: fmtN0(dailyTotals.tokopedia) },
+    // Lain-lain only when a sale has a payment type outside the named columns
+    ...(dailyTotals.lain ? [{ key: 'lain' as const, caption: 'Lain-lain', format: 'n0' as const, footer: fmtN0(dailyTotals.lain) }] : []),
     { key: 'total', caption: 'Total Harian', format: 'n0', footer: fmtN0(dailyTotals.total) },
   ];
 
@@ -352,7 +366,10 @@ export default function SalesReportManager({ isDark, canViewPrice = false }: Sal
     { key: 'debit', caption: 'Debit', format: 'n0', render: (r) => fmtN0(r.pay.debit), footer: fmtN0(monthlyTotals.debit) },
     { key: 'kredit', caption: 'Kredit', format: 'n0', render: (r) => fmtN0(r.pay.kredit), footer: fmtN0(monthlyTotals.kredit) },
     { key: 'qris', caption: 'Qris', format: 'n0', render: (r) => fmtN0(r.pay.qris), footer: fmtN0(monthlyTotals.qris) },
-    { key: 'lain', caption: 'Lain-lain', format: 'n0', render: (r) => fmtN0(r.pay.lain), footer: fmtN0(monthlyTotals.lain) },
+    { key: 'transfer', caption: 'Transfer', format: 'n0', render: (r) => fmtN0(r.pay.transfer), footer: fmtN0(monthlyTotals.transfer) },
+    { key: 'shopee', caption: 'Shopee', format: 'n0', render: (r) => fmtN0(r.pay.shopee), footer: fmtN0(monthlyTotals.shopee) },
+    { key: 'tokopedia', caption: 'Tokopedia', format: 'n0', render: (r) => fmtN0(r.pay.tokopedia), footer: fmtN0(monthlyTotals.tokopedia) },
+    ...(monthlyTotals.lain ? [{ key: 'lain', caption: 'Lain-lain', format: 'n0' as const, render: (r: MonthlyRow) => fmtN0(r.pay.lain), footer: fmtN0(monthlyTotals.lain) }] : []),
     { key: 'netSales', caption: 'Omset Bersih', format: 'n0', footer: fmtN0(monthlyRows.reduce((s, r) => s + Number(r.netSales || 0), 0)) },
   ];
 
@@ -492,7 +509,10 @@ export default function SalesReportManager({ isDark, canViewPrice = false }: Sal
                   {totalLine('Total Debit :', fmtN0(dailyTotals.debit))}
                   {totalLine('Total Kartu Kredit :', fmtN0(dailyTotals.kredit))}
                   {totalLine('Total Qris :', fmtN0(dailyTotals.qris))}
-                  {totalLine('Total Lain-lain :', fmtN0(dailyTotals.lain))}
+                  {totalLine('Total Transfer :', fmtN0(dailyTotals.transfer))}
+                  {totalLine('Total Shopee :', fmtN0(dailyTotals.shopee))}
+                  {totalLine('Total Tokopedia :', fmtN0(dailyTotals.tokopedia))}
+                  {dailyTotals.lain ? totalLine('Total Lain-lain :', fmtN0(dailyTotals.lain)) : null}
                   {totalLine('Total Penjualan  :', fmtN0(dailyTotals.total), true)}
                 </div>
               </>

@@ -74,6 +74,9 @@ export interface MonitoringRow {
   debit: number;
   qris: number;
   creditCard: number;
+  transfer: number;
+  shopee: number;
+  tokopedia: number;
   other: number;
   cashierName: string;
   isVoid: boolean;
@@ -96,7 +99,8 @@ interface SalesMonitoringManagerProps {
 type Column = { key: keyof MonitoringRow; label: string; numeric?: boolean; total?: boolean };
 
 // Same columns and order as the legacy Bill Opname grid; numeric ones with a footer total get summed.
-// "Lain-lain" is not in the old grid: transfer / marketplace payments need a column or the totals don't add up.
+// Transfer / Shopee / Tokopedia are not in the old grid (its POS had no such payment): each gets its own column.
+// "Lain-lain" catches any other payment type and is shown only when a row has one.
 const COLUMNS: Column[] = [
   { key: 'invoiceNo', label: 'No. Nota' },
   { key: 'paymentType', label: 'Jenis Bayar' },
@@ -110,6 +114,9 @@ const COLUMNS: Column[] = [
   { key: 'debit', label: 'Debit', numeric: true, total: true },
   { key: 'qris', label: 'Qris', numeric: true, total: true },
   { key: 'creditCard', label: 'CC', numeric: true, total: true },
+  { key: 'transfer', label: 'Transfer', numeric: true, total: true },
+  { key: 'shopee', label: 'Shopee', numeric: true, total: true },
+  { key: 'tokopedia', label: 'Tokopedia', numeric: true, total: true },
   { key: 'other', label: 'Lain-lain', numeric: true, total: true },
   { key: 'cashierName', label: 'User' },
 ];
@@ -242,7 +249,7 @@ export default function SalesMonitoringManager({ isDark }: SalesMonitoringManage
       const sub: MonitoringRow = {
         id: subtotalId--, invoiceNo: `Subtotal ${user} (${rows.length} nota)`, paymentType: '', bankName: '',
         transactionValue: 0, finalDiscount: 0, paymentValue: 0, changeValue: 0, remarks: '',
-        tunai: 0, debit: 0, qris: 0, creditCard: 0, other: 0, cashierName: user,
+        tunai: 0, debit: 0, qris: 0, creditCard: 0, transfer: 0, shopee: 0, tokopedia: 0, other: 0, cashierName: user,
         isVoid: false, isUnpaid: false, isSubtotal: true,
       };
       for (const row of rows) {
@@ -387,13 +394,16 @@ export default function SalesMonitoringManager({ isDark }: SalesMonitoringManage
     window.print();
   };
 
+  // Lain-lain only appears when a note has a payment type outside the named columns
+  const hasOther = transactions.some((r) => Number(r.other) !== 0);
+
   // Grid columns of the legacy Bill Opname form; actions column replaces its Void / Unvoid / Reprint menu buttons
   const gridColumns: LegacyColumn<MonitoringRow>[] = [
     {
       key: 'isVoid', caption: '.::.', align: 'center', width: 36,
       render: (row) => row.isSubtotal ? null : <input type="checkbox" checked={row.isVoid} readOnly tabIndex={-1} aria-label={row.isVoid ? 'VOID' : 'Tidak void'} className="pointer-events-none" />,
     },
-    ...COLUMNS.map((col): LegacyColumn<MonitoringRow> => ({
+    ...COLUMNS.filter((col) => col.key !== 'other' || hasOther).map((col): LegacyColumn<MonitoringRow> => ({
       key: col.key,
       caption: col.label,
       format: col.numeric ? 'n0' : 'text',

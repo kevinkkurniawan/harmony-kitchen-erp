@@ -129,8 +129,11 @@ export async function GET(req: Request) {
         debit: amountIn(group === 'CARD' && !isCreditCard),
         qris: amountIn(group === 'QRIS'),
         creditCard: amountIn(group === 'CARD' && isCreditCard),
-        // Transfer and marketplace payments have no column in the old grid; kept here so the columns add up
-        other: amountIn(group === 'TRANSFER' || group === 'OTHER'),
+        // Not in the old grid (the old POS had no transfer / marketplace payment): own columns so each channel shows
+        transfer: amountIn(group === 'TRANSFER'),
+        shopee: amountIn(group === 'SHOPEE'),
+        tokopedia: amountIn(group === 'TOKOPEDIA'),
+        other: amountIn(group === 'OTHER'),
         isVoid: Boolean(s.isvoid),
         isUnpaid: unpaid,
         status: s.isvoid ? 'VOID' : unpaid ? UNPAID_LABEL : (s.status || 'COMPLETED'),

@@ -110,6 +110,8 @@ export async function GET(request: Request) {
             cashSales: 0,
             qrisSales: 0,
             transferSales: 0,
+            shopeeSales: 0,
+            tokopediaSales: 0,
             cardSales: 0,
             otherSales: 0,
             debitSales: 0,
@@ -131,6 +133,8 @@ export async function GET(request: Request) {
         if (payGroup === 'CASH') entry.cashSales += net;
         else if (payGroup === 'QRIS') entry.qrisSales += net;
         else if (payGroup === 'TRANSFER') entry.transferSales += net;
+        else if (payGroup === 'SHOPEE') entry.shopeeSales += net;
+        else if (payGroup === 'TOKOPEDIA') entry.tokopediaSales += net;
         else if (payGroup === 'CARD') {
           entry.cardSales += net;
           if (creditCardIds.has(Number(s.id))) entry.creditSales += net;
@@ -165,6 +169,8 @@ export async function GET(request: Request) {
             cashSales: 0,
             qrisSales: 0,
             transferSales: 0,
+            shopeeSales: 0,
+            tokopediaSales: 0,
             cardSales: 0,
             otherSales: 0,
             debitSales: 0,
@@ -186,6 +192,8 @@ export async function GET(request: Request) {
         if (payGroup === 'CASH') entry.cashSales += net;
         else if (payGroup === 'QRIS') entry.qrisSales += net;
         else if (payGroup === 'TRANSFER') entry.transferSales += net;
+        else if (payGroup === 'SHOPEE') entry.shopeeSales += net;
+        else if (payGroup === 'TOKOPEDIA') entry.tokopediaSales += net;
         else if (payGroup === 'CARD') {
           entry.cardSales += net;
           if (creditCardIds.has(Number(s.id))) entry.creditSales += net;

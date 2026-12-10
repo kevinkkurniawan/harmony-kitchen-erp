@@ -89,6 +89,14 @@ To calibrate: print one label, if the number still touches the bottom lower the 
    size box is empty. Page now 108 x 17.8 mm (was 18.2), side padding 2 mm; the centered block + "Geser vertikal" offset of 23 Nov stay. Not verified
    on the printer: Luki retests 6 pcs. If rows are still blank: set a 108 x 18 mm label size in the driver, else one tall page.
 
+## WhatsApp requests, 10 Dec
+1. Bill Opname "Kategorinya nggak keluar" (photo of 10 Dec, Debit / Qris / CC marked): web POS Shopee / Tokopedia
+   notes all landed in Lain-lain. Bill Opname and Laporan Penjualan (Summary, Summary Custom, Bulanan) now have
+   Transfer / Shopee / Tokopedia columns; Lain-lain shows only for an unknown type. Split by the note's
+   paymenttypecode, so old notes need no data fix. Pre-existing local test failures (also on main): laporan-penjualan
+   6 and 7, sales-monitoring 6.
+2. Siti given Master Supplier + Penerimaan Barang Ekspress (erp_user_permission rows, set directly on live 10 Dec).
+
 ## Sales Monitoring, round 2 (doc, 23 Nov): 3 points
 1. "Void & unvoid diminta alasan, tapi alasan tidak keluar dimanapun": **done, live (`8feb088`), green with note**. The
    reason was only in `t_auditevent` (SALES_VOID / SALES_UNVOID). GET /api/sales/monitoring now adds the latest one to

@@ -3,7 +3,7 @@ import { test, expect } from '@playwright/test';
 // Mocked (no database): Sales Monitoring grouped per kasir with a subtotal row (client doc Sales Monitoring)
 const row = (id: number, invoiceNo: string, user: string, tunai: number, extra: object = {}) => ({
   id, invoiceNo, paymentType: 'CASH', bankName: '', transactionValue: tunai, finalDiscount: 0, paymentValue: tunai,
-  changeValue: 0, remarks: '', tunai, debit: 0, qris: 0, creditCard: 0, other: 0, cashierName: user,
+  changeValue: 0, remarks: '', tunai, debit: 0, qris: 0, creditCard: 0, transfer: 0, shopee: 0, tokopedia: 0, other: 0, cashierName: user,
   isVoid: false, isUnpaid: false, ...extra,
 });
 
@@ -40,5 +40,37 @@ test.describe('Menu 9: Sales Monitoring — per kasir subtotal (mocked)', () => 
     await expect(lindaSub.locator('input[type="checkbox"], button')).toHaveCount(0);
     // the void reason is visible in Keterangan
     await expect(page.getByText('VOID oleh admin: Ngetest')).toBeVisible();
+  });
+
+  test('Shopee and Tokopedia notes show in their own columns, Lain-lain is hidden when empty', async ({ page }) => {
+    await page.route('**/api/sales/monitoring?*', (route) => route.fulfill({
+      json: {
+        success: true,
+        data: [
+          row(11, 'PS2612100027', 'dwi', 0, { paymentType: 'SHOPEE', transactionValue: 155000, paymentValue: 155000, shopee: 155000 }),
+          row(12, 'PS2612100001', 'dwi', 104000),
+          row(13, 'PS2612100023', 'lia', 0, { paymentType: 'TOKOPEDIA', transactionValue: 41000, paymentValue: 41000, tokopedia: 41000 }),
+        ],
+        pagination: { total: 3, page: 1, limit: 100 },
+      },
+    }));
+    await page.click('button:has-text("Refresh")');
+    const headers = page.locator('thead th');
+    await expect(headers.filter({ hasText: 'Shopee' })).toHaveCount(1);
+    await expect(headers.filter({ hasText: 'Tokopedia' })).toHaveCount(1);
+    await expect(headers.filter({ hasText: 'Transfer' })).toHaveCount(1);
+    await expect(headers.filter({ hasText: 'Lain-lain' })).toHaveCount(0);
+
+    // Each amount lands under its own column header
+    const cellUnder = async (rowText: string, header: string) => {
+      const idx = await headers.evaluateAll((ths, h) => ths.findIndex((th) => th.textContent?.trim().startsWith(h)), header);
+      return page.locator('tbody tr', { hasText: rowText }).locator('td').nth(idx);
+    };
+    await expect(await cellUnder('PS2612100027', 'Shopee')).toHaveText('155.000');
+    await expect(await cellUnder('PS2612100027', 'Tunai')).toHaveText('0');
+    await expect(await cellUnder('PS2612100023', 'Tokopedia')).toHaveText('41.000');
+    await expect(await cellUnder('Subtotal dwi', 'Shopee')).toHaveText('155.000');
+    await expect(await cellUnder('Subtotal dwi', 'Tunai')).toHaveText('104.000');
+    await expect(await cellUnder('Subtotal lia', 'Tokopedia')).toHaveText('41.000');
   });
 });

@@ -24,8 +24,8 @@ async function openSalesReportMenu(page: any) {
 }
 
 // Old report columns (Rpt_SalesMonthly) and footer block
-const REPORT_COLUMNS = ['Tanggal', 'Tunai', 'Debit', 'Kredit', 'Qris', 'Lain-lain', 'Total Harian'];
-const REPORT_FOOTER = ['Total Tunai :', 'Total Debit :', 'Total Kartu Kredit :', 'Total Qris :', 'Total Lain-lain :', 'Total Penjualan :'];
+const REPORT_COLUMNS = ['Tanggal', 'Tunai', 'Debit', 'Kredit', 'Qris', 'Transfer', 'Shopee', 'Tokopedia', 'Total Harian'];
+const REPORT_FOOTER = ['Total Tunai :', 'Total Debit :', 'Total Kartu Kredit :', 'Total Qris :', 'Total Transfer :', 'Total Shopee :', 'Total Tokopedia :', 'Total Penjualan :'];
 
 async function expectOldReport(page: Page) {
   await expect(page.locator('text=Memuat data...')).toHaveCount(0, { timeout: 15000 });
@@ -142,7 +142,7 @@ test.describe('Menu 10: Laporan Penjualan — End-to-End Audit Suite', () => {
     await expect(page.locator('text=Memuat data...')).toHaveCount(0, { timeout: 15000 });
     await expect(page.locator('#printable-sales-report thead th')).toHaveText([
       'Periode Bulan', 'Jumlah Transaksi', 'Total Item Terjual', 'Omset Bruto', 'Total Diskon',
-      'Tunai', 'Debit', 'Kredit', 'Qris', 'Lain-lain', 'Omset Bersih',
+      'Tunai', 'Debit', 'Kredit', 'Qris', 'Transfer', 'Shopee', 'Tokopedia', 'Omset Bersih',
     ]);
   });
 

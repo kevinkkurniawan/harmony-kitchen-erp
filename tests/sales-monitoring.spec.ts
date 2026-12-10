@@ -110,7 +110,7 @@ test.describe('Menu 9: Sales Monitoring — End-to-End Audit Suite', () => {
     await expect(page.locator('text=CASH / Tunai:')).toHaveCount(0);
 
     // Legacy columns, each sortable
-    for (const label of ['No. Nota', 'Jenis Bayar', 'Bank', 'Nom. Transaksi', 'Diskon Akhir', 'Nom. Bayar', 'Kembalian', 'Keterangan', 'Tunai', 'Debit', 'Qris', 'CC', 'Lain-lain', 'User']) {
+    for (const label of ['No. Nota', 'Jenis Bayar', 'Bank', 'Nom. Transaksi', 'Diskon Akhir', 'Nom. Bayar', 'Kembalian', 'Keterangan', 'Tunai', 'Debit', 'Qris', 'CC', 'Transfer', 'Shopee', 'Tokopedia', 'User']) {
       await page.locator('thead th', { hasText: label }).first().click();
     }
     await expect(page.locator('tfoot tr')).toHaveCount(1);

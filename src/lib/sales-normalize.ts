@@ -1,4 +1,4 @@
-export type PayGroup = 'CASH' | 'QRIS' | 'TRANSFER' | 'CARD' | 'OTHER';
+export type PayGroup = 'CASH' | 'QRIS' | 'TRANSFER' | 'CARD' | 'SHOPEE' | 'TOKOPEDIA' | 'OTHER';
 
 export interface NormalizedSale {
   net: number;
@@ -15,8 +15,8 @@ const LEGACY_PAYMENT_GROUP: Record<number, PayGroup> = {
   1: 'CARD',
   2: 'CARD',
   3: 'QRIS',
-  4: 'OTHER',
-  5: 'OTHER',
+  4: 'SHOPEE',
+  5: 'TOKOPEDIA',
   6: 'TRANSFER',
   7: 'CARD',
 };
@@ -64,6 +64,8 @@ export function payGroupFromText(text: string): PayGroup {
   if (t === 'CASH' || t.includes('TUNAI')) return 'CASH';
   if (t.includes('QRIS')) return 'QRIS';
   if (t.includes('TRANSFER')) return 'TRANSFER';
+  if (t.includes('SHOPEE')) return 'SHOPEE';
+  if (t.includes('TOKOPEDIA')) return 'TOKOPEDIA';
   if (t.includes('EDC') || t.includes('DEBIT') || t.includes('CARD') || t === 'BCA' || t === 'MANDIRI') return 'CARD';
   return 'OTHER';
 }
