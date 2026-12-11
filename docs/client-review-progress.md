@@ -70,7 +70,10 @@ not on the old form, only Harga Beli.
      Siti as Admin still sees stock in Master Barang / Inventory Stock, so her count is not blind.
    - Local test DB: `postgres-erp` container, db `harmony_local` (prisma db push + 2 live items, users luki / siti).
 
-4. Konfirmasi Stok round 2 (Luki, WhatsApp 11 Dec 17:27-17:50): **deployed, waiting on Luki**; tested on local DB.
+4. Konfirmasi Stok round 2 (Luki, WhatsApp 11 Dec 17:27-17:50): **live (`fe92bce`), waiting on Luki**; tested on local
+   DB (API per user + screens as siti). Reply drafted 11 Dec evening (answers his "konfirmasi tidak mengubah qty, sudah
+   begitu kan?" = yes, it never did; lists the 3 changes; example: his Catalina Strainer test now shows "fisik lebih 5").
+   Not a Google Doc point, so nothing to mark green.
    - Confirm still never changes qty; a match only moves Last Sync (Luki: "ini yang sekarang sudah begitu juga kan?").
    - Mismatch marker: Inventory Stock column "Cek Stok" next to Last Sync, e.g. "Cek 11/12: tidak sama, fisik lebih 5"
      (`src/lib/stock-confirm.ts`, `/api/inventory?stockCheck=true`). Difference = counted - system AT CHECK TIME, so
