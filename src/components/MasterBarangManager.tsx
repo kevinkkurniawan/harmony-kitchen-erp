@@ -6,6 +6,7 @@ import { ERPProduct } from '@/types/erp';
 import { columnFilterQuery } from '@/components/ColumnFilterRow';
 import { useDebounce } from '@/hooks/useDebounce';
 import { normalizeInventoryName } from '@/lib/inventory-name';
+import { generateItemBarcode } from '@/lib/barcode';
 import { useConfirmDialog } from '@/components/ConfirmDialog';
 import {
   LegacyWindow, LegacyButton, LegacyGrid, LegacyPager, LegacyInput, LegacySelect, GroupBox, FieldRow, ContextMenu, menuAt,
@@ -125,6 +126,7 @@ export default function MasterBarangManager({ isDark, mode = 'master', canViewPr
   const [editOriginal, setEditOriginal] = useState<{ inventoryNo: string; rawBarcode: string } | null>(null);
   const [formData, setFormData] = useState<Partial<ERPProduct>>(EMPTY_FORM);
   const [isSaving, setIsSaving] = useState(false);
+  const autoBarcodeRef = useRef('');
 
   // "Show Detail" group: opname qty and the selected item's monthly stock summary
   const [showDetail, setShowDetail] = useState(false);
@@ -269,11 +271,14 @@ export default function MasterBarangManager({ isDark, mode = 'master', canViewPr
 
   const handleOpenCreate = useCallback(() => {
     if (readOnly) return;
+    const generatedBarcode = generateItemBarcode();
+    autoBarcodeRef.current = generatedBarcode;
     setEditingId('new');
     setFormData({
       ...EMPTY_FORM,
-      inventoryNo: `BRG-${Date.now().toString().slice(-4)}`,
-      barcode: `${Math.floor(1000000000000 + Math.random() * 9000000000000)}`,
+      // No. Barang stays empty unless typed; the barcode always starts with the same digit (Luki, 11 Dec)
+      inventoryNo: '',
+      barcode: generatedBarcode,
       // Merk / Kategori / Satuan are not on the form (client doc): no brand / category, Pcs (uom 1)
       inventoryBrandId: undefined,
       inventoryCategoryId: undefined,
@@ -378,6 +383,8 @@ export default function MasterBarangManager({ isDark, mode = 'master', canViewPr
     try {
       const isEdit = editingId !== 'new';
       const body: Record<string, unknown> = { ...formData };
+      // Untouched generated barcode: the server swaps it if another item already has it
+      if (!isEdit && formData.barcode === autoBarcodeRef.current) body.barcodeAuto = true;
       // PUT stores an empty barcode as the No. Barang; leave both out so an item without barcode keeps none
       if (isEdit && editOriginal && !editOriginal.rawBarcode && !formData.barcode && formData.inventoryNo === editOriginal.inventoryNo) {
         delete body.barcode;
@@ -628,28 +635,34 @@ Jika barang sudah punya riwayat transaksi, barang hanya akan dinonaktifkan agar 
     { key: 'inRetail', caption: 'IN H. Jual', format: 'n0', footer: fmtN0(reportSum.retail), render: (p) => fmtN0(Number(p.stokAkhir || 0) * Number(p.price || 0)) },
   ];
 
-  const num = (v: string) => parseFloat(v) || 0;
+  // Number fields show 0 as empty (grey 0 placeholder) so backspace really clears them (Luki, 11 Dec); empty saves 0
+  type NumKey = 'price' | 'priceBuy' | 'grosir1' | 'grosir2' | 'grosir3' | 'stokAwal';
+  const numInput = (key: NumKey, label: string, integer = false) => (
+    <LegacyInput
+      isDark={isDark}
+      type="number"
+      inputMode={integer ? 'numeric' : 'decimal'}
+      aria-label={label}
+      placeholder="0"
+      value={formData[key] ? String(formData[key]) : ''}
+      onChange={(e) => setFormData({ ...formData, [key]: (integer ? parseInt(e.target.value, 10) : parseFloat(e.target.value)) || 0 })}
+    />
+  );
+
+  // The small Kategori Grosir select cuts its label; the tooltip shows the whole band list
+  const selectedBundle = promoBundles.find((b) => b.promoBundle === formData.promoBundle);
 
   const renderEditForm = () => (
     <GroupBox caption={editingId === 'new' ? 'Barang Baru' : formData.inventoryName || formData.inventoryNo} isDark={isDark} className="shrink-0">
       <form onSubmit={handleSaveForm} className="flex flex-col gap-2">
-        {/* Compact like the old edit form (Luki, 23 Nov): capped width instead of three columns over the whole screen */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-x-4 gap-y-1.5 max-w-5xl">
-          <FieldRow label="No. Barang :" isDark={isDark}>
-            <LegacyInput isDark={isDark} required value={formData.inventoryNo || ''} onChange={(e) => setFormData({ ...formData, inventoryNo: e.target.value })} />
-          </FieldRow>
-          <FieldRow label="Barcode :" isDark={isDark}>
-            <LegacyInput isDark={isDark} value={formData.barcode || ''} onChange={(e) => setFormData({ ...formData, barcode: e.target.value })} />
-          </FieldRow>
-          <FieldRow label="Kode :" isDark={isDark}>
-            <LegacyInput isDark={isDark} value={formData.kodeHarga || ''} onChange={(e) => setFormData({ ...formData, kodeHarga: e.target.value })} />
-          </FieldRow>
-          {/* Nama Barang takes two columns so long names stay readable */}
-          <div className="md:col-span-2">
+        {/* Luki's sketch (11 Dec): rows in typing order so Tab runs Nama, Stok Awal, Harga Beli, Retail, Grosir 1-3 */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-x-4 gap-y-1.5 max-w-5xl">
+          <div className="lg:col-span-2">
             <FieldRow label="Nama Barang :" isDark={isDark}>
               <LegacyInput
                 isDark={isDark}
                 required
+                autoFocus
                 value={formData.inventoryName || ''}
                 title="Nama akan dirapikan otomatis."
                 onChange={(e) => setFormData({ ...formData, inventoryName: e.target.value })}
@@ -657,57 +670,66 @@ Jika barang sudah punya riwayat transaksi, barang hanya akan dinonaktifkan agar 
               />
             </FieldRow>
           </div>
-          <FieldRow label="Harga Retail :" isDark={isDark}>
-            <LegacyInput isDark={isDark} type="number" required value={formData.price ?? 0} onChange={(e) => setFormData({ ...formData, price: num(e.target.value) })} />
-          </FieldRow>
           {canViewPrice && (
             <>
-              <FieldRow label="Harga Beli :" isDark={isDark}>
-                <LegacyInput isDark={isDark} type="number" value={formData.priceBuy ?? 0} onChange={(e) => setFormData({ ...formData, priceBuy: num(e.target.value) })} />
+              <FieldRow label="Stok Awal :" isDark={isDark}>
+                {numInput('stokAwal', 'Stok Awal', true)}
               </FieldRow>
               {/* HPP comes from Penerimaan Barang dengan harga, as in the old app (not editable, Luki 23 Nov) */}
               <FieldRow label="HPP :" isDark={isDark}>
                 <LegacyInput isDark={isDark} readOnly tabIndex={-1} aria-label="HPP" value={fmtN0(formData.hpp ?? 0)} title="Otomatis dari Penerimaan Barang dengan harga" className={`cursor-default focus:ring-0 ${isDark ? 'bg-slate-800 text-slate-400' : 'bg-slate-100 text-slate-500'}`} />
               </FieldRow>
-              <FieldRow label="Stok Awal :" isDark={isDark}>
-                <LegacyInput isDark={isDark} type="number" value={formData.stokAwal ?? 0} onChange={(e) => setFormData({ ...formData, stokAwal: parseInt(e.target.value) || 0 })} />
+              <FieldRow label="Harga Beli :" isDark={isDark}>
+                {numInput('priceBuy', 'Harga Beli')}
               </FieldRow>
             </>
           )}
-          <div className="md:col-span-3">
-            <FieldRow label="Kategori Grosir :" isDark={isDark}>
-              <LegacySelect
-                isDark={isDark}
-                value={formData.promoBundle ?? 0}
-                onChange={(e) => setFormData({ ...formData, promoBundle: Number(e.target.value) })}
-              >
-                <option value={0}>-</option>
-                {/* A bundle without active grosir bands (not in the list) stays selectable on the item that has it */}
-                {!!formData.promoBundle && !promoBundles.some((b) => b.promoBundle === formData.promoBundle) && (
-                  <option value={formData.promoBundle}>{`Promo ${formData.promoBundle}`}</option>
-                )}
-                {promoBundles.map((b) => <option key={b.promoBundle} value={b.promoBundle}>{promoBundleLabel(b)}</option>)}
-              </LegacySelect>
+          <div className="lg:col-start-3">
+            <FieldRow label="Harga Retail :" isDark={isDark}>
+              {numInput('price', 'Harga Retail')}
             </FieldRow>
           </div>
-          <div className="md:col-span-3">
-            <FieldRow label="Grosir 1 / 2 / 3 :" isDark={isDark}>
-              <LegacyInput isDark={isDark} type="number" aria-label="Grosir 1" value={formData.grosir1 ?? 0} onChange={(e) => setFormData({ ...formData, grosir1: num(e.target.value) })} />
-              <LegacyInput isDark={isDark} type="number" aria-label="Grosir 2" value={formData.grosir2 ?? 0} onChange={(e) => setFormData({ ...formData, grosir2: num(e.target.value) })} />
-              <LegacyInput isDark={isDark} type="number" aria-label="Grosir 3" value={formData.grosir3 ?? 0} onChange={(e) => setFormData({ ...formData, grosir3: num(e.target.value) })} />
-            </FieldRow>
-          </div>
-          <div className="md:col-span-2">
+          <FieldRow label="Grosir 1 :" isDark={isDark}>{numInput('grosir1', 'Grosir 1')}</FieldRow>
+          <FieldRow label="Grosir 2 :" isDark={isDark}>{numInput('grosir2', 'Grosir 2')}</FieldRow>
+          <FieldRow label="Grosir 3 :" isDark={isDark}>{numInput('grosir3', 'Grosir 3')}</FieldRow>
+          {/* Kategori Grosir kept small with Keterangan beside it to save a row (Luki, 11 Dec) */}
+          <FieldRow label="Kategori Grosir :" isDark={isDark}>
+            <LegacySelect
+              isDark={isDark}
+              value={formData.promoBundle ?? 0}
+              title={selectedBundle ? promoBundleLabel(selectedBundle) : undefined}
+              onChange={(e) => setFormData({ ...formData, promoBundle: Number(e.target.value) })}
+              className="w-full min-w-0"
+            >
+              <option value={0}>-</option>
+              {/* A bundle without active grosir bands (not in the list) stays selectable on the item that has it */}
+              {!!formData.promoBundle && !promoBundles.some((b) => b.promoBundle === formData.promoBundle) && (
+                <option value={formData.promoBundle}>{`Promo ${formData.promoBundle}`}</option>
+              )}
+              {promoBundles.map((b) => <option key={b.promoBundle} value={b.promoBundle}>{promoBundleLabel(b)}</option>)}
+            </LegacySelect>
+          </FieldRow>
+          <div className="lg:col-span-2">
             <FieldRow label="Keterangan :" isDark={isDark}>
               <LegacyInput isDark={isDark} value={formData.description || ''} onChange={(e) => setFormData({ ...formData, description: e.target.value })} />
             </FieldRow>
           </div>
-          <label className="flex items-center gap-2 md:pl-[8.5rem] cursor-pointer">
+          {/* Codes last: No. Barang is optional and the barcode is generated, so they are rarely typed */}
+          <FieldRow label="No. Barang :" isDark={isDark}>
+            <LegacyInput isDark={isDark} value={formData.inventoryNo || ''} onChange={(e) => setFormData({ ...formData, inventoryNo: e.target.value })} />
+          </FieldRow>
+          <FieldRow label="Barcode :" isDark={isDark}>
+            <LegacyInput isDark={isDark} value={formData.barcode || ''} onChange={(e) => setFormData({ ...formData, barcode: e.target.value })} />
+          </FieldRow>
+          <FieldRow label="Kode :" isDark={isDark}>
+            <LegacyInput isDark={isDark} value={formData.kodeHarga || ''} onChange={(e) => setFormData({ ...formData, kodeHarga: e.target.value })} />
+          </FieldRow>
+        </div>
+        <div className="flex items-center justify-end gap-2">
+          <label className="flex items-center gap-2 mr-auto lg:pl-[8.5rem] cursor-pointer">
             <input type="checkbox" checked={Boolean(formData.isActive)} onChange={(e) => setFormData({ ...formData, isActive: e.target.checked })} className="w-3.5 h-3.5" />
             <span>Barang Aktif</span>
           </label>
-        </div>
-        <div className="flex justify-end gap-2">
           <LegacyButton isDark={isDark} type="submit" variant="primary" disabled={isSaving}>{isSaving ? 'Menyimpan...' : 'Update'}</LegacyButton>
           <LegacyButton isDark={isDark} onClick={closeForm}>Cancel</LegacyButton>
         </div>

@@ -27,6 +27,15 @@ Open, not in the doc:
 
 New items save no brand / category (like ~6.5k existing items) and uom Pcs, instead of the first lookup or id 1.
 
+Round 3 (WhatsApp + handwritten sketch, 11 Dec), **done, live**:
+- Barang Baru form in Luki's sketch order: Nama | Stok Awal / HPP | Harga Beli | Harga Retail / Grosir 1 | 2 | 3,
+  then a small Kategori Grosir with Keterangan beside it, then No. Barang | Barcode | Kode (Tab follows that order).
+- Number fields show 0 as empty with a grey 0, so backspace clears them (was: the 0 came back, "05000").
+- No. Barang starts empty (no `BRG-XXXX`) and is optional; PUT can now clear it.
+- Generated barcode = `0` + 11 random digits + EAN check digit (old app's own codes start `0000`; 8 = real factory
+  EANs, Luki "jangan angka 8"). The first digit (0) was my pick, not asked to Luki. POST swaps an untouched generated
+  barcode that another item already has.
+
 Round 2 (doc items, 23 Nov): **done, live (`50e2855`), green with notes**. Old screen read from `Master_Data.dll`
 (ilspycmd with `DOTNET_ROOT=~/git/POS/dotnet`): grid No. Barang, Barcode, Nama, Description, Kode, ...; HPP is
 not on the old form, only Harga Beli.

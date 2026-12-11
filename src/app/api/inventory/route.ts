@@ -7,6 +7,7 @@ import { canUserViewHpp, requireCapability } from '@/lib/capabilities';
 import { normalizeInventoryName, validateInventoryName } from '@/lib/inventory-name';
 import { parseColumnFilters, buildInventorySearchConditions } from '@/lib/column-filter';
 import { apiError, apiSuccess } from '@/lib/api-response';
+import { generateItemBarcode } from '@/lib/barcode';
 
 export async function GET(req: Request) {
   try {
@@ -239,6 +240,13 @@ export async function POST(req: Request) {
       stokawal: Number(body.stokAwal) || 0,
       stokupdate: Number(body.stokAwal) || 0,
     };
+
+    // A form-generated barcode that some item already has gets a fresh one (rare, but a scan must hit one item)
+    if (body.barcodeAuto && data.barcode) {
+      for (let i = 0; i < 5 && (await prisma.m_inventory.findFirst({ where: { barcode: data.barcode }, select: { id: true } })); i++) {
+        data.barcode = generateItemBarcode();
+      }
+    }
 
     const created = await prisma.m_inventory.create({ data });
     return apiSuccess(created, 'Barang berhasil ditambahkan.', 201);

@@ -75,7 +75,8 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
     }
 
     const data: Record<string, any> = {
-      inventoryno: body.inventoryNo || body.inventory_no,
+      // ?? so a cleared No. Barang saves empty (it is optional, Luki 11 Dec)
+      inventoryno: body.inventoryNo ?? body.inventory_no,
       inventoryname: incomingName !== undefined ? normalizeInventoryName(incomingName) : undefined,
       barcode: body.barcode || body.inventoryNo || body.inventory_no,
       inventorybrandid: body.inventoryBrandId ? Number(body.inventoryBrandId) : undefined,

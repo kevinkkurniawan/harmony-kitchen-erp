@@ -328,7 +328,7 @@ test.describe('Master Barang E2E Suite (Admin Role)', () => {
   test('4. New row: edit form with legacy labels, error preservation and save', async ({ page }) => {
     await page.getByRole('button', { name: 'Click here to add a new row' }).click();
 
-    for (const label of ['No. Barang :', 'Barcode :', 'Nama Barang :', 'Harga Retail :', 'Harga Beli :', 'Grosir 1 / 2 / 3 :', 'Keterangan :']) {
+    for (const label of ['No. Barang :', 'Barcode :', 'Nama Barang :', 'Harga Retail :', 'Harga Beli :', 'Grosir 1 :', 'Grosir 2 :', 'Grosir 3 :', 'Keterangan :']) {
       await expect(page.getByText(label, { exact: true })).toBeVisible();
     }
     // Merk / Kategori / Satuan are not asked (client doc)
@@ -339,6 +339,36 @@ test.describe('Master Barang E2E Suite (Admin Role)', () => {
     // and the form keeps a compact width instead of stretching over the whole screen
     await expect(page.getByLabel('Kode :')).toHaveValue('');
     await expect(page.getByLabel('HPP', { exact: true })).toHaveAttribute('readonly', '');
+    // Luki, 11 Dec: No. Barang starts empty (no BRG-XXXX); the barcode is an EAN-13 that always starts with 0
+    await expect(page.getByLabel('No. Barang :')).toHaveValue('');
+    const generated = await page.getByLabel('Barcode :').inputValue();
+    expect(generated).toMatch(/^0\d{12}$/);
+    const ean = Array.from(generated).reduce((sum, d, i) => sum + Number(d) * (i % 2 === 0 ? 1 : 3), 0);
+    expect(ean % 10).toBe(0);
+    // Luki's sketch: Tab runs Nama -> Stok Awal -> Harga Beli -> Harga Retail -> Grosir 1-3 (HPP is skipped)
+    await expect(page.getByLabel('Nama Barang :')).toBeFocused();
+    for (const label of ['Stok Awal', 'Harga Beli', 'Harga Retail', 'Grosir 1', 'Grosir 2', 'Grosir 3']) {
+      await page.keyboard.press('Tab');
+      await expect(page.getByLabel(label, { exact: true })).toBeFocused();
+    }
+    for (const label of ['Kategori Grosir :', 'Keterangan :']) {
+      await page.keyboard.press('Tab');
+      await expect(page.getByLabel(label)).toBeFocused();
+    }
+    // Number fields start empty (grey 0); backspace clears them instead of leaving a 0 in front
+    const retail = page.getByLabel('Harga Retail', { exact: true });
+    await expect(retail).toHaveValue('');
+    await expect(retail).toHaveAttribute('placeholder', '0');
+    await retail.click();
+    await page.keyboard.type('5');
+    await page.keyboard.press('Backspace');
+    await expect(retail).toHaveValue('');
+    await page.keyboard.type('25000');
+    await expect(retail).toHaveValue('25000');
+    // Kategori Grosir is small with Keterangan beside it on one row
+    const kat = await page.getByLabel('Kategori Grosir :').boundingBox();
+    const ket = await page.getByLabel('Keterangan :').boundingBox();
+    expect(Math.abs((kat?.y ?? 0) - (ket?.y ?? 1))).toBeLessThan(2);
     const formWidth = await page.getByLabel('Kategori Grosir :').evaluate((el) => el.closest('form')!.querySelector('.grid')!.getBoundingClientRect().width);
     expect(formWidth).toBeLessThanOrEqual(1024);
     // Grosir 1-3 sit on one row
@@ -379,6 +409,11 @@ test.describe('Master Barang E2E Suite (Admin Role)', () => {
     await expect.poll(() => savedPayload).not.toBeNull();
     expect(savedPayload.inventoryName).toBe('panci supra 20cm');
     expect(savedPayload.grosir2).toBe(12000);
+    expect(savedPayload.price).toBe(25000);
+    expect(savedPayload.grosir1).toBe(0);
+    expect(savedPayload.inventoryNo).toBe('');
+    expect(savedPayload.barcode).toBe(generated);
+    expect(savedPayload.barcodeAuto).toBe(true);
     expect(savedPayload.uoMId).toBe(1);
     expect(savedPayload.inventoryBrandId).toBeUndefined();
     expect(savedPayload.inventoryCategoryId).toBeUndefined();

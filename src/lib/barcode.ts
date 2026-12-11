@@ -119,3 +119,13 @@ export function encodeBarcode(raw: string | null | undefined): EncodedBarcode | 
   }
   return null;
 }
+
+/** Prefix of every generated item barcode: 0 like the old app's own codes; never 8 (real factory EANs, Luki 11 Dec). */
+export const ITEM_BARCODE_PREFIX = '0';
+
+/** New item barcode: prefix + 11 random digits + EAN check digit, so it prints as a real EAN-13. */
+export function generateItemBarcode(): string {
+  let data = ITEM_BARCODE_PREFIX;
+  while (data.length < 12) data += Math.floor(Math.random() * 10);
+  return data + eanCheckDigit(data);
+}
