@@ -70,6 +70,19 @@ not on the old form, only Harga Beli.
      Siti as Admin still sees stock in Master Barang / Inventory Stock, so her count is not blind.
    - Local test DB: `postgres-erp` container, db `harmony_local` (prisma db push + 2 live items, users luki / siti).
 
+4. Konfirmasi Stok round 2 (Luki, WhatsApp 11 Dec 17:27-17:50): **deployed, waiting on Luki**; tested on local DB.
+   - Confirm still never changes qty; a match only moves Last Sync (Luki: "ini yang sekarang sudah begitu juga kan?").
+   - Mismatch marker: Inventory Stock column "Cek Stok" next to Last Sync, e.g. "Cek 11/12: tidak sama, fisik lebih 5"
+     (`src/lib/stock-confirm.ts`, `/api/inventory?stockCheck=true`). Difference = counted - system AT CHECK TIME, so
+     later sales don't change it and Luki adjusts by that amount. Gone after the next opname / sync / matching confirm
+     (any `t_opname` row created after the mismatch). Last Sync itself is NOT moved by a mismatch (it is the stock
+     card's "stock correct as of" anchor).
+   - Admins (Luki + Siti, "konfirmasi stock 2 2 nya") see every user's confirmations with Stok Sistem + Selisih and
+     the marker; staff only their own, blind. Adjusting stock stays with login `admin` ("adjust stock aku saja").
+   - History per day: date picker on the confirmation list (`?log=1&date=YYYY-MM-DD`, WIB, default today).
+   - Local DB on this PC: `postgres-erp` is on port **5434**, db `harmony_local` (users admin / siti Admin, budi Staff,
+     password `pw`; permissions table from `database/migrations/20260919_erp_user_permissions.sql`).
+
 ## Stock Opname: done (green, `6af7622`)
 "Load Data 500 itu apa ya?": the bulk "Load Data (N)" button loaded the first 500 of ~5,800 items with their
 system stock; posting unchanged marked all as checked today. Not in the old opname program (`Mod_Opname.dll`),

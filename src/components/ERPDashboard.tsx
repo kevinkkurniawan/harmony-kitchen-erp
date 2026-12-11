@@ -213,8 +213,8 @@ export default function ERPDashboard({ currentUser, userPermissions, onLogout }:
         {/* TAB CONTENTS */}
         <main className="flex-1 flex flex-col min-w-0 overflow-hidden relative">
           {activeTab === 'master-barang' && <MasterBarangManager isDark={isDark} mode="master" canViewPrice={canViewHpp} canOpname={isOwner} />}
-          {activeTab === 'inventory-stok' && <InventoryStockManager isDark={isDark} canViewPrice={canViewHpp} canOpname={isOwner} />}
-          {activeTab === 'konfirmasi-stok' && <StockConfirmManager isDark={isDark} isAdmin={isOwner} />}
+          {activeTab === 'inventory-stok' && <InventoryStockManager isDark={isDark} canViewPrice={canViewHpp} canOpname={isOwner} isAdmin={isAdmin} />}
+          {activeTab === 'konfirmasi-stok' && <StockConfirmManager isDark={isDark} isAdmin={isAdmin} />}
           {activeTab === 'stok-opname' && <StockOpnameManager isDark={isDark} canViewPrice={canViewHpp} canOpname={isOwner} />}
           {activeTab === 'cetak-barcode' && <BarcodePrintManager isDark={isDark} />}
 

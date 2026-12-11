@@ -17,7 +17,17 @@ interface InventoryItem {
   hpp: number;
   stokAkhir: number;
   syncDate: string | null;
+  /** Open "Tidak Sama" from Konfirmasi Stok (cleared by the next opname / sync / matching confirm) */
+  stockCheck?: { checkedAt: string; checkedBy: string; countedQty: number; systemQty: number; difference: number } | null;
 }
+
+/** Konfirmasi Stok difference (counted - system at check time) in Luki's words: "fisik lebih 5" / "fisik kurang 2". */
+export function differenceText(difference: number): string {
+  return `fisik ${difference > 0 ? 'lebih' : 'kurang'} ${fmtN0(Math.abs(difference))}`;
+}
+
+const CHECK_DAY = new Intl.DateTimeFormat('id-ID', { day: '2-digit', month: '2-digit', timeZone: 'Asia/Bangkok' });
+const fmtCheckDay = (iso: string) => CHECK_DAY.format(new Date(iso));
 
 /** One row of /api/inventory/[id]/movement (the Kartu Stok ledger, newest first). */
 export interface MovementRow {
@@ -97,6 +107,8 @@ interface InventoryStockManagerProps {
   isDark: boolean;
   /** Admin only (client doc): the per-row Sync button */
   canOpname?: boolean;
+  /** Admins (Luki + Siti): the "Cek Stok" note from Konfirmasi Stok next to Last Sync */
+  isAdmin?: boolean;
 }
 
 const PAGE_SIZE = 100;
@@ -127,7 +139,7 @@ function ReportDialog({ title, isDark, onClose, children }: { title: string; isD
 }
 
 /** Legacy Frm_InventoryStock (" Sync Stok dan Laporan"): stock list plus a ".:: Detail" side group with the stock card. */
-export default function InventoryStockManager({ isDark, canViewPrice = false, canOpname = false }: InventoryStockManagerProps) {
+export default function InventoryStockManager({ isDark, canViewPrice = false, canOpname = false, isAdmin = false }: InventoryStockManagerProps) {
   const c = lx(isDark);
   const { confirmDialog, dialog: confirmDialogEl } = useConfirmDialog(isDark);
   const [items, setItems] = useState<InventoryItem[]>([]);
@@ -189,7 +201,7 @@ export default function InventoryStockManager({ isDark, canViewPrice = false, ca
     const reqId = ++itemsReqIdRef.current;
     setIsLoading(true);
     try {
-      let url = `/api/inventory?q=${encodeURIComponent(debouncedSearchQuery)}&page=${page}&limit=${PAGE_SIZE}&onlyActive=true`;
+      let url = `/api/inventory?q=${encodeURIComponent(debouncedSearchQuery)}&page=${page}&limit=${PAGE_SIZE}&onlyActive=true&stockCheck=true`;
       if (sort) url += `&sort=${sort.key}&order=${sort.order}`;
       const json = await fetch(url).then((r) => r.json());
       if (reqId === itemsReqIdRef.current && json.success && Array.isArray(json.data)) {
@@ -379,6 +391,23 @@ export default function InventoryStockManager({ isDark, canViewPrice = false, ca
       ),
     },
     { key: 'syncDate', caption: 'Last Sync', format: 'date' },
+    // Luki (WhatsApp 11 Dec): a count that did not match is marked next to Last Sync with the check date and the
+    // difference, until Luki fixes the stock (Sync / Stok Opname) or a later count matches. Admins only.
+    ...(isAdmin ? [{
+      key: 'stockCheck', caption: 'Cek Stok',
+      render: (row: InventoryItem) => {
+        const m = row.stockCheck;
+        if (!m) return '';
+        return (
+          <span
+            className="text-rose-600 font-semibold"
+            title={`Dihitung ${fmtN0(m.countedQty)}, stok sistem ${fmtN0(m.systemQty)} (oleh ${m.checkedBy})`}
+          >
+            Cek {fmtCheckDay(m.checkedAt)}: tidak sama, {differenceText(m.difference)}
+          </span>
+        );
+      },
+    }] as LegacyColumn<InventoryItem>[] : []),
   ];
 
   const monthColumns: LegacyColumn<MonthRow>[] = [

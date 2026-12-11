@@ -5,6 +5,7 @@ import { CheckCircle, RefreshCw, XCircle } from 'lucide-react';
 import { useDebounce } from '@/hooks/useDebounce';
 import { findExactScanMatch } from '@/lib/inventory-lookup';
 import { LegacyWindow, LegacyButton, GroupBox, FieldRow, LegacyInput, LegacyGrid, lx, fmtDate, type LegacyColumn } from '@/components/legacy';
+import { differenceText } from '@/components/InventoryStockManager';
 
 interface ConfirmItem {
   id: number;
@@ -26,6 +27,9 @@ interface ConfirmLogRow {
   match: boolean;
 }
 
+/** Today as YYYY-MM-DD in WIB (the history date picker's default). */
+const todayWib = () => new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
 const TIME = new Intl.DateTimeFormat('id-ID', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Bangkok' });
 
 const errorText = (json: { error?: { message?: string }; message?: string } | null, fallback: string) => json?.error?.message || json?.message || fallback;
@@ -45,6 +49,8 @@ export default function StockConfirmManager({ isDark, isAdmin }: { isDark: boole
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
   const [log, setLog] = useState<ConfirmLogRow[]>([]);
   const [logLoading, setLogLoading] = useState(true);
+  // Luki (WhatsApp 11 Dec): the history can be read per day, not only today
+  const [logDate, setLogDate] = useState(todayWib);
   const searchRef = useRef<HTMLInputElement>(null);
   const qtyRef = useRef<HTMLInputElement>(null);
   const searchReqRef = useRef(0);
@@ -54,19 +60,31 @@ export default function StockConfirmManager({ isDark, isAdmin }: { isDark: boole
     return json?.success && Array.isArray(json.data) ? json.data : [];
   }, []);
 
-  const fetchLog = useCallback(async (): Promise<ConfirmLogRow[]> => {
-    const json = await fetch('/api/inventory/stock-confirm?log=1').then((r) => r.json()).catch(() => null);
+  const logReqRef = useRef(0);
+  const fetchLog = useCallback(async (day: string): Promise<ConfirmLogRow[]> => {
+    const json = await fetch(`/api/inventory/stock-confirm?log=1&date=${day}`).then((r) => r.json()).catch(() => null);
     return json?.success && Array.isArray(json.data) ? json.data : [];
   }, []);
 
+  // An older day's answer must not replace the day picked after it
   const loadLog = useCallback(() => {
+    const req = ++logReqRef.current;
     setLogLoading(true);
-    fetchLog().then((rows) => { setLog(rows); setLogLoading(false); });
-  }, [fetchLog]);
+    fetchLog(logDate).then((rows) => {
+      if (req !== logReqRef.current) return;
+      setLog(rows);
+      setLogLoading(false);
+    });
+  }, [fetchLog, logDate]);
 
   useEffect(() => {
-    fetchLog().then((rows) => { setLog(rows); setLogLoading(false); });
-  }, [fetchLog]);
+    const req = ++logReqRef.current;
+    fetchLog(logDate).then((rows) => {
+      if (req !== logReqRef.current) return;
+      setLog(rows);
+      setLogLoading(false);
+    });
+  }, [fetchLog, logDate]);
 
   // Typed search; an older answer must not replace a newer one (an emptied box is cleared in onChange)
   useEffect(() => {
@@ -141,7 +159,14 @@ export default function StockConfirmManager({ isDark, isAdmin }: { isDark: boole
       ),
     },
     { key: 'countedQty', caption: 'Qty Hitung', format: 'n0', width: 72 },
-    ...(isAdmin ? [{ key: 'systemQty', caption: 'Stok Sistem', format: 'n0' as const, width: 80 }] : []),
+    ...(isAdmin ? [
+      { key: 'systemQty', caption: 'Stok Sistem', format: 'n0' as const, width: 80 },
+      // Fixed at check time (later sales do not change it), so the owner adjusts by this amount
+      {
+        key: 'selisih', caption: 'Selisih', width: 104,
+        render: (r: ConfirmLogRow) => (r.match || r.systemQty == null ? '' : differenceText(r.countedQty - r.systemQty)),
+      },
+    ] : []),
     {
       key: 'match', caption: 'Hasil', width: 88,
       render: (r) => (r.match
@@ -150,12 +175,14 @@ export default function StockConfirmManager({ isDark, isAdmin }: { isDark: boole
     },
   ];
   const mismatches = log.filter((r) => !r.match).length;
+  const isToday = logDate === todayWib();
+  const dayLabel = isToday ? 'Hari Ini' : fmtDate(logDate);
 
   return (
     <LegacyWindow
       title="Konfirmasi Stok"
       isDark={isDark}
-      status={`Hari ini: ${log.length} konfirmasi, ${mismatches} tidak sama`}
+      status={`${dayLabel}: ${log.length} konfirmasi, ${mismatches} tidak sama`}
     >
       <GroupBox caption=".:: Hitung Barang ::." isDark={isDark} className="flex-none">
         <div className="relative max-w-xl">
@@ -231,10 +258,23 @@ export default function StockConfirmManager({ isDark, isAdmin }: { isDark: boole
       </GroupBox>
 
       <GroupBox
-        caption={isAdmin ? '.:: Konfirmasi Hari Ini (semua user) ::.' : '.:: Konfirmasi Saya Hari Ini ::.'}
+        caption={isAdmin ? `.:: Konfirmasi ${dayLabel} (semua user) ::.` : `.:: Konfirmasi Saya ${dayLabel} ::.`}
         isDark={isDark}
         className="flex-1"
-        actions={<LegacyButton isDark={isDark} icon={<RefreshCw className="w-3.5 h-3.5" />} onClick={loadLog}>Refresh</LegacyButton>}
+        actions={(
+          <>
+            <LegacyInput
+              isDark={isDark}
+              type="date"
+              aria-label="Tanggal Konfirmasi"
+              className="w-40"
+              value={logDate}
+              max={todayWib()}
+              onChange={(e) => e.target.value && setLogDate(e.target.value)}
+            />
+            <LegacyButton isDark={isDark} icon={<RefreshCw className="w-3.5 h-3.5" />} onClick={loadLog}>Refresh</LegacyButton>
+          </>
+        )}
       >
         <LegacyGrid
           isDark={isDark}
@@ -242,7 +282,7 @@ export default function StockConfirmManager({ isDark, isAdmin }: { isDark: boole
           rows={log}
           rowKey={(r) => r.id}
           loading={logLoading}
-          emptyText="Belum ada konfirmasi hari ini."
+          emptyText={isToday ? 'Belum ada konfirmasi hari ini.' : 'Tidak ada konfirmasi pada tanggal ini.'}
           rowClassName={(r) => (r.match ? '' : isDark ? 'bg-rose-950/40' : 'bg-rose-50')}
         />
       </GroupBox>

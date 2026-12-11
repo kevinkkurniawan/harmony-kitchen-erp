@@ -1,16 +1,15 @@
 import { prisma } from '@/lib/db';
 import { getCurrentUser } from '@/lib/session';
-import { canUserOpname } from '@/lib/capabilities';
 import { buildInventorySearchConditions } from '@/lib/column-filter';
 import { saveOpnameTransaction, StockMismatchError } from '@/lib/stock-opname';
 import { recordAuditEvent } from '@/lib/audit-event';
 import { apiError, apiSuccess } from '@/lib/api-response';
+import { STOCK_CONFIRM_EVENT as EVENT_TYPE } from '@/lib/stock-confirm';
 
 // Konfirmasi Stok (client, 23 Nov): staff count an item and may only confirm a count equal to the system stock.
 // A mismatch is refused and logged; only the Admin changes stock (Stok Opname). The system stock is never sent
 // to a non-admin here, so staff count blind instead of copying the number.
 
-const EVENT_TYPE = 'STOCK_CONFIRM';
 const WIB_OFFSET_MS = 7 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -26,19 +25,34 @@ interface ConfirmLog {
 }
 
 // GET ?q=      item search (no stock in the result)
-// GET ?log=1   today's confirmations (WIB): the owner (who fixes the stock) sees everyone's with the system
-//              stock; everyone else, other Admins included, only their own and blind
+// GET ?log=1[&date=YYYY-MM-DD]   one WIB day of confirmations (default today, Luki: history per day). Admins
+//              (Luki + Siti, WhatsApp 11 Dec) see everyone's with the system stock; staff only their own and blind.
+//              Changing stock stays with the owner login (Stok Opname / Sync).
 export async function GET(req: Request) {
   try {
     const user = await getCurrentUser();
     if (!user) return apiError('UNAUTHORIZED', 'Sesi login diperlukan.', 401);
-    const isAdmin = canUserOpname(user);
+    const isAdmin = user.userLevel === 'Admin';
     const { searchParams } = new URL(req.url);
 
     if (searchParams.get('log') === '1') {
-      const dayStart = new Date(Math.floor((Date.now() + WIB_OFFSET_MS) / DAY_MS) * DAY_MS - WIB_OFFSET_MS);
+      const date = searchParams.get('date') || '';
+      let dayStart: Date;
+      if (date) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(Date.parse(`${date}T00:00:00Z`))) {
+          return apiError('VALIDATION_ERROR', 'Tanggal tidak valid.', 400);
+        }
+        dayStart = new Date(Date.parse(`${date}T00:00:00Z`) - WIB_OFFSET_MS);
+      } else {
+        dayStart = new Date(Math.floor((Date.now() + WIB_OFFSET_MS) / DAY_MS) * DAY_MS - WIB_OFFSET_MS);
+      }
+      const dayEnd = new Date(dayStart.getTime() + DAY_MS);
       const events = await prisma.t_auditevent.findMany({
-        where: { eventtype: EVENT_TYPE, actiondate: { gte: dayStart }, ...(isAdmin ? {} : { actor: user.username }) },
+        where: {
+          eventtype: EVENT_TYPE,
+          actiondate: { gte: dayStart, lt: dayEnd },
+          ...(isAdmin ? {} : { actor: user.username }),
+        },
         orderBy: { actiondate: 'desc' },
         take: 500,
       });

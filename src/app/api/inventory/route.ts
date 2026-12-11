@@ -8,6 +8,7 @@ import { normalizeInventoryName, validateInventoryName } from '@/lib/inventory-n
 import { parseColumnFilters, buildInventorySearchConditions } from '@/lib/column-filter';
 import { apiError, apiSuccess } from '@/lib/api-response';
 import { generateItemBarcode } from '@/lib/barcode';
+import { loadOpenStockMismatches } from '@/lib/stock-confirm';
 
 export async function GET(req: Request) {
   try {
@@ -120,6 +121,12 @@ export async function GET(req: Request) {
     const productTypeMap = new Map(productTypes.map((p: any) => [Number(p.id), p.productname]));
     const wholesaleMap = new Map(wholesaleCategories.map((wc: any) => [wc.id, wc]));
 
+    // Inventory Stock (stockCheck=true): open "Tidak Sama" from Konfirmasi Stok, shown next to Last Sync.
+    // Admins only (Luki + Siti, WhatsApp 11 Dec); staff count blind in Konfirmasi Stok.
+    const mismatches = searchParams.get('stockCheck') === 'true' && user?.userLevel === 'Admin'
+      ? await loadOpenStockMismatches(items.map((i) => Number(i.id)))
+      : null;
+
     const mapped = items.map((i: any) => {
       // stokupdate is the running balance kept by sales / receiving / opname.
       // s_stockinventory is a one-off legacy snapshot that is never updated, so it is not used for stock.
@@ -173,6 +180,7 @@ export async function GET(req: Request) {
         stokAkhir: liveStock,
         // Last opname / sync date (legacy "Last Sync" column)
         syncDate: i.syncdate ?? null,
+        ...(mismatches ? { stockCheck: mismatches.get(Number(i.id)) ?? null } : {}),
         isActive: Boolean(i.isactive ?? true),
         is_active: Boolean(i.isactive ?? true),
         createdAt: i.createddate,
