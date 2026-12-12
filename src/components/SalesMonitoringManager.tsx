@@ -685,7 +685,10 @@ export default function SalesMonitoringManager({ isDark }: SalesMonitoringManage
                   <option value="QRIS">QRIS Instant</option>
                   <option value="TRANSFER">Bank Transfer</option>
                   <option value="DEBIT">EDC Debit / Credit</option>
+                  <option value="EDC MANDIRI">EDC Mandiri</option>
                   <option value="CREDIT CARD">Credit Card</option>
+                  <option value="SHOPEE">Shopee</option>
+                  <option value="TOKOPEDIA">Tokopedia</option>
                   <option value="TEMPO">Tempo / Corporate Account</option>
                 </select>
               </div>
