@@ -170,7 +170,9 @@ function fitWidth(table: HTMLTableElement, widths: number[], index: number) {
   let width = MIN_WIDTH;
   rows.forEach((row) => {
     if (!row || row.cells.length !== columnCount) return;
-    width = Math.max(width, row.cells[index].scrollWidth + 2);
+    const cell = row.cells[index];
+    // scrollWidth leaves out the right padding when inline text overflows, which would still cut the last letters
+    width = Math.max(width, cell.scrollWidth + (parseFloat(getComputedStyle(cell).paddingRight) || 0) + 2);
   });
   header.style.whiteSpace = headerWhiteSpace;
   return Math.min(MAX_WIDTH, width);
