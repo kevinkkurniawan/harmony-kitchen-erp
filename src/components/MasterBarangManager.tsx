@@ -538,11 +538,14 @@ Jika barang sudah punya riwayat transaksi, barang hanya akan dinonaktifkan agar 
       key: 'inventoryName', caption: 'Nama', sortKey: 'inventoryName', filterKey: 'inventoryname',
       render: (p) => <span className="inline-block min-w-36 whitespace-normal">{p.inventoryName}</span>,
     },
-    // Old GV_Inventory shows Description and Kode right after Nama (Luki, 23 Nov); long descriptions are cut,
-    // the full text is in the tooltip
+    // Old GV_Inventory shows Description and Kode right after Nama (Luki, 23 Nov); the column starts at
+    // 96px so the table fits ~1366px, and the text fills whatever width it gets. Once columns are resized the cell
+    // itself cuts the text (TableColumnResizer). The full text is in the tooltip
     {
       key: 'description', caption: 'Deskripsi', sortKey: 'description', filterKey: 'description',
-      render: (p) => <span className="block max-w-24 truncate" title={p.description || ''}>{p.description}</span>,
+      render: (p) => p.description
+        ? <span className="block w-24 min-w-full truncate [[data-column-resize-sized]_&]:inline" title={p.description}>{p.description}</span>
+        : '',
     },
     { key: 'kodeHarga', caption: 'Kode' },
     {
