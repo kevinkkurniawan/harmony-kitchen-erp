@@ -8,6 +8,8 @@ import { useDebounce } from '@/hooks/useDebounce';
 import { normalizeInventoryName } from '@/lib/inventory-name';
 import { generateItemBarcode } from '@/lib/barcode';
 import { useConfirmDialog } from '@/components/ConfirmDialog';
+import MoneyInput from '@/components/MoneyInput';
+import PriceImportDialog from '@/components/PriceImportDialog';
 import {
   LegacyWindow, LegacyButton, LegacyGrid, LegacyPager, LegacyInput, LegacySelect, GroupBox, FieldRow, ContextMenu, menuAt,
   fmtN0, lx, type LegacyColumn, type ContextMenuState,
@@ -145,6 +147,8 @@ export default function MasterBarangManager({ isDark, mode = 'master', canViewPr
   const [hppHistory, setHppHistory] = useState<{ itemId: string; rows: HppHistoryRow[]; loading: boolean } | null>(null);
   const [isStockReportOpen, setIsStockReportOpen] = useState(false);
   const [reportProducts, setReportProducts] = useState<ERPProduct[] | null>(null);
+  // "Import Harga": prices read back from an edited Export Data file (Loki, 16 Dec)
+  const [isPriceImportOpen, setIsPriceImportOpen] = useState(false);
 
   const addToast = useCallback((text: string, type: ToastMessage['type'] = 'success') => {
     const id = `${Date.now()}-${Math.random()}`;
@@ -247,6 +251,13 @@ export default function MasterBarangManager({ isDark, mode = 'master', canViewPr
     return () => { isMounted = false; };
   }, []);
 
+  // Short Kategori Grosir name for the grid and export: "K1"; a bundle without active bands shows its number
+  const bundleNames = useMemo(() => new Map(promoBundles.map((b) => [b.promoBundle, b.name])), [promoBundles]);
+  const bundleName = useCallback(
+    (bundle: number | undefined) => (bundle ? bundleNames.get(bundle) ?? `K${bundle}` : ''),
+    [bundleNames],
+  );
+
   // Monthly stock summary of the selected item, loaded only while "Show Detail" is open
   const selectedId = selectedProduct?.id ?? null;
   useEffect(() => {
@@ -340,14 +351,14 @@ export default function MasterBarangManager({ isDark, mode = 'master', canViewPr
       addToast('Tidak ada data barang untuk diexport', 'warning');
       return;
     }
-    const headers = ['No. Barang', 'Barcode', 'Nama', 'Deskripsi', 'Kode', 'Stok', 'Harga Retail', 'Grosir 1', 'Grosir 2', 'Grosir 3', ...(canViewPrice ? ['Harga Beli', 'Total H.Stok'] : []), 'Total H.Jual', 'Aktif'];
+    const headers = ['No. Barang', 'Barcode', 'Nama', 'Deskripsi', 'Kode', 'Stok', 'Harga Retail', 'Grosir 1', 'Grosir 2', 'Grosir 3', ...(canViewPrice ? ['Harga Beli', 'Total H.Stok'] : []), 'Total H.Jual', 'Kat.', 'Aktif'];
     const rows = rowsToExport.map((p) => {
       const stock = Number(p.stokAkhir || 0);
       return [
         p.inventoryNo || '', p.barcode || '', p.inventoryName || '', p.description || '', p.kodeHarga || '', stock, Number(p.price || 0),
         Number(p.grosir1 || 0), Number(p.grosir2 || 0), Number(p.grosir3 || 0),
         ...(canViewPrice ? [Number(p.priceBuy || 0), stock * Number(p.priceBuy || 0)] : []),
-        stock * Number(p.price || 0), p.isActive ? 'Ya' : 'Tidak',
+        stock * Number(p.price || 0), bundleName(p.promoBundle), p.isActive ? 'Ya' : 'Tidak',
       ];
     });
     try {
@@ -569,6 +580,11 @@ Jika barang sudah punya riwayat transaksi, barang hanya akan dinonaktifkan agar 
       key: 'totalRetailValue', caption: 'Total H.Jual', format: 'n0', footer: totals ? fmtN0(totals.retailValue) : '',
       render: (p) => fmtN0(Number(p.stokAkhir || 0) * Number(p.price || 0)),
     },
+    // Kategori Grosir (K1, K2, ...) right before Aktif (Loki, 16 Dec)
+    {
+      key: 'promoBundle', caption: 'Kat.', align: 'center', width: 44, sortKey: 'promoBundle',
+      render: (p) => bundleName(p.promoBundle),
+    },
     {
       key: 'isActive', caption: 'Aktif', align: 'center', width: 44,
       render: (p) => (
@@ -640,7 +656,15 @@ Jika barang sudah punya riwayat transaksi, barang hanya akan dinonaktifkan agar 
 
   // Number fields show 0 as empty (grey 0 placeholder) so backspace really clears them (Luki, 11 Dec); empty saves 0
   type NumKey = 'price' | 'priceBuy' | 'grosir1' | 'grosir2' | 'grosir3' | 'stokAwal';
-  const numInput = (key: NumKey, label: string, integer = false) => (
+  // Prices get a dot every 3 digits while typing (Loki, 16 Dec); Stok Awal stays a plain number
+  const numInput = (key: NumKey, label: string, integer = false) => key !== 'stokAwal' ? (
+    <MoneyInput
+      isDark={isDark}
+      aria-label={label}
+      value={formData[key]}
+      onValueChange={(v) => setFormData({ ...formData, [key]: v })}
+    />
+  ) : (
     <LegacyInput
       isDark={isDark}
       type="number"
@@ -773,6 +797,7 @@ Jika barang sudah punya riwayat transaksi, barang hanya akan dinonaktifkan agar 
           <div className="flex items-center gap-2 sm:ml-auto">
             <LegacyButton isDark={isDark} onClick={openStockReport}>Laporan Stok</LegacyButton>
             <LegacyButton isDark={isDark} onClick={exportToExcel}>Export Data</LegacyButton>
+            {!readOnly && <LegacyButton isDark={isDark} onClick={() => setIsPriceImportOpen(true)}>Import Harga</LegacyButton>}
           </div>
         </>
       }
@@ -951,6 +976,18 @@ Jika barang sudah punya riwayat transaksi, barang hanya akan dinonaktifkan agar 
             )}
           </div>
         </LegacyDialog>
+      )}
+
+      {isPriceImportOpen && (
+        <PriceImportDialog
+          isDark={isDark}
+          onClose={() => setIsPriceImportOpen(false)}
+          onSaved={(count) => {
+            setIsPriceImportOpen(false);
+            addToast(`${count} harga barang berhasil diperbarui`, 'success');
+            reloadProducts();
+          }}
+        />
       )}
 
       {isStockReportOpen && (

@@ -364,7 +364,8 @@ test.describe('Master Barang E2E Suite (Admin Role)', () => {
     await page.keyboard.press('Backspace');
     await expect(retail).toHaveValue('');
     await page.keyboard.type('25000');
-    await expect(retail).toHaveValue('25000');
+    // A dot after every 3 digits while typing (Loki, 16 Dec)
+    await expect(retail).toHaveValue('25.000');
     // Kategori Grosir is small with Keterangan beside it on one row
     const kat = await page.getByLabel('Kategori Grosir :').boundingBox();
     const ket = await page.getByLabel('Keterangan :').boundingBox();
