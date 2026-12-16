@@ -438,11 +438,14 @@ test.describe('Master Barang E2E Suite (Admin Role)', () => {
     const menu = page.locator('div.fixed.z-50').filter({ hasText: 'Hapus Barang' });
     await expect(menu.locator('button')).toHaveText(['Hapus Barang', 'Detail Barang', 'Stok Opname', 'Cetak Barcode']);
 
-    // Detail Barang window: Mode / No. Transaksi / Tgl. Transaksi / Masuk / Keluar
+    // Detail Barang window: Mode / No. Transaksi / Tgl. Transaksi / Masuk / Keluar / Saldo, exportable to Excel
     await menu.getByRole('button', { name: 'Detail Barang' }).click();
     const dialog = page.getByRole('dialog', { name: 'Detail Barang' });
-    await expect(dialog.locator('table').first().locator('thead th')).toHaveText(['Mode', 'No. Transaksi', 'Tgl. Transaksi', 'Masuk', 'Keluar']);
+    await expect(dialog.locator('table').first().locator('thead th')).toHaveText(['Mode', 'No. Transaksi', 'Tgl. Transaksi', 'Masuk', 'Keluar', 'Saldo']);
     await expect(dialog.locator('td', { hasText: 'MR-2026-0001' })).toBeVisible();
+    const download = page.waitForEvent('download');
+    await dialog.getByRole('button', { name: 'Export Excel' }).click();
+    expect((await download).suggestedFilename()).toMatch(/^Detail_Barang_.+\.xlsx$/);
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
 

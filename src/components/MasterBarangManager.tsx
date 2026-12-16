@@ -12,9 +12,9 @@ import MoneyInput from '@/components/MoneyInput';
 import PriceImportDialog from '@/components/PriceImportDialog';
 import {
   LegacyWindow, LegacyButton, LegacyGrid, LegacyPager, LegacyInput, LegacySelect, GroupBox, FieldRow, ContextMenu, menuAt,
-  fmtN0, lx, type LegacyColumn, type ContextMenuState,
+  fmtN0, fmtDate, lx, type LegacyColumn, type ContextMenuState,
 } from '@/components/legacy';
-import { fetchMovement, groupMovementByMonth, movementMonthKey, type MovementRow, type MonthRow } from '@/components/InventoryStockManager';
+import { fetchMovement, cutAtLastSync, groupCutByMonth, movementMonthKey, type MovementRow, type MonthRow } from '@/components/InventoryStockManager';
 
 /** Kategori Grosir from /api/inventory/lookups: an m_promo bundle (K1, K2, ...) with its qty band per Grosir tier */
 interface PromoBundle {
@@ -136,13 +136,15 @@ export default function MasterBarangManager({ isDark, mode = 'master', canViewPr
   const [isSubmittingOpname, setIsSubmittingOpname] = useState(false);
   const [movement, setMovement] = useState<MovementRow[]>([]);
   const [movementTotal, setMovementTotal] = useState(0);
+  const [movementSync, setMovementSync] = useState<string | null>(null);
   const [isLoadingMovement, setIsLoadingMovement] = useState(false);
   const [movementVersion, setMovementVersion] = useState(0);
   const [selectedMonth, setSelectedMonth] = useState<string | null>(null);
   const opnameInputRef = useRef<HTMLInputElement>(null);
 
   // "Detail Barang" window and "Laporan Stok" report
-  const [detailBarang, setDetailBarang] = useState<{ item: ERPProduct; rows: MovementRow[]; total: number; loading: boolean } | null>(null);
+  // rows = the full newest-first stock card; the window shows it cut at lastSync
+  const [detailBarang, setDetailBarang] = useState<{ item: ERPProduct; rows: MovementRow[]; total: number; lastSync: string | null; loading: boolean } | null>(null);
   // Purchase-price grid of "Detail Barang" (Admin only, like HPP)
   const [hppHistory, setHppHistory] = useState<{ itemId: string; rows: HppHistoryRow[]; loading: boolean } | null>(null);
   const [isStockReportOpen, setIsStockReportOpen] = useState(false);
@@ -268,16 +270,20 @@ export default function MasterBarangManager({ isDark, mode = 'master', canViewPr
     setMovementTotal(0);
     setSelectedMonth(null);
     fetchMovement(selectedId)
-      .then((result) => { if (isCurrent) { setMovement(result.rows); setMovementTotal(result.total); } })
+      .then((result) => { if (isCurrent) { setMovement(result.rows); setMovementTotal(result.total); setMovementSync(result.lastOpnameDate); } })
       .catch(() => { if (isCurrent) setMovement([]); })
       .finally(() => { if (isCurrent) setIsLoadingMovement(false); });
     return () => { isCurrent = false; };
   }, [showDetail, selectedId, movementVersion]);
 
-  const months = useMemo(() => groupMovementByMonth(movement), [movement]);
+  // History before the last stock opname / sync is cut to one "Sync On" row (Loki, 16 Dec)
+  const movementCut = useMemo(() => cutAtLastSync(movement, movementSync), [movement, movementSync]);
+  const months = useMemo(() => groupCutByMonth(movementCut), [movementCut]);
   const monthTransactions = useMemo(
-    () => (selectedMonth ? movement.filter((r) => movementMonthKey(r.date) === selectedMonth) : []),
-    [movement, selectedMonth],
+    () => (selectedMonth
+      ? movementCut.filter((r) => (selectedMonth === 'sync' ? r.id === 'sync' : r.id !== 'sync' && movementMonthKey(r.date) === selectedMonth))
+      : []),
+    [movementCut, selectedMonth],
   );
 
   const handleOpenCreate = useCallback(() => {
@@ -510,11 +516,11 @@ Jika barang sudah punya riwayat transaksi, barang hanya akan dinonaktifkan agar 
 
   const openDetailBarang = async (product: ERPProduct) => {
     setSelectedProduct(product);
-    setDetailBarang({ item: product, rows: [], total: 0, loading: true });
+    setDetailBarang({ item: product, rows: [], total: 0, lastSync: null, loading: true });
     if (canViewPrice) loadHppHistory(product);
     try {
-      const { rows, total } = await fetchMovement(product.id);
-      setDetailBarang((prev) => (prev?.item.id === product.id ? { ...prev, rows, total, loading: false } : prev));
+      const { rows, total, lastOpnameDate } = await fetchMovement(product.id);
+      setDetailBarang((prev) => (prev?.item.id === product.id ? { ...prev, rows, total, lastSync: lastOpnameDate, loading: false } : prev));
     } catch {
       addToast('Gagal memuat detail barang', 'error');
       setDetailBarang((prev) => (prev?.item.id === product.id ? { ...prev, loading: false } : prev));
@@ -620,7 +626,38 @@ Jika barang sudah punya riwayat transaksi, barang hanya akan dinonaktifkan agar 
     { key: 'date', caption: 'Tgl. Transaksi', format: 'date' },
     { key: 'qtyIn', caption: 'Masuk', format: 'n0' },
     { key: 'qtyOut', caption: 'Keluar', format: 'n0' },
+    { key: 'balance', caption: 'Saldo', format: 'n0' },
   ];
+  const detailBarangRows = useMemo(
+    () => (detailBarang ? cutAtLastSync(detailBarang.rows, detailBarang.lastSync) : []),
+    [detailBarang],
+  );
+
+  // Detail Barang "Export Excel" (Loki, 16 Dec): the in/out history on screen, oldest first like a stock card
+  const exportDetailBarang = async () => {
+    if (!detailBarang || detailBarangRows.length === 0) return;
+    const { item } = detailBarang;
+    const headers = ['Mode', 'No. Transaksi', 'Tgl. Transaksi', 'Masuk', 'Keluar', 'Saldo'];
+    const rows = [...detailBarangRows].reverse().map((r) => [
+      r.type, r.transactionNo, r.date ? fmtDate(r.date) : '', r.qtyIn || 0, r.qtyOut || 0, r.balance,
+    ]);
+    try {
+      const XLSX = await import('xlsx');
+      const worksheet = XLSX.utils.aoa_to_sheet([
+        [`${item.inventoryNo || item.barcode || ''} ${item.inventoryName}`.trim()],
+        [],
+        headers,
+        ...rows,
+      ]);
+      worksheet['!cols'] = [{ wch: 26 }, { wch: 28 }, { wch: 14 }, { wch: 10 }, { wch: 10 }, { wch: 10 }];
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(workbook, worksheet, 'Detail Barang');
+      const code = (item.inventoryNo || item.barcode || item.id).replace(/[\\/:*?"<>|]/g, '_');
+      XLSX.writeFile(workbook, `Detail_Barang_${code}_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    } catch {
+      addToast('Gagal membuat file Excel.', 'error');
+    }
+  };
 
   // Old Frm_InvListDetail GV_HPP: No. Pembelian | Tgl. Beli | Supplier | Harga Beli
   const hppHistoryColumns: LegacyColumn<HppHistoryRow>[] = [
@@ -946,14 +983,19 @@ Jika barang sudah punya riwayat transaksi, barang hanya akan dinonaktifkan agar 
           onClose={() => { setDetailBarang(null); setHppHistory(null); }}
           className={canViewPrice ? 'max-w-6xl' : 'max-w-3xl'}
         >
-          <div className="font-bold text-[13px]">{detailBarang.item.inventoryName}</div>
+          <div className="flex items-center gap-2">
+            <div className="font-bold text-[13px] mr-auto">{detailBarang.item.inventoryName}</div>
+            <LegacyButton isDark={isDark} disabled={detailBarang.loading || detailBarangRows.length === 0} onClick={exportDetailBarang}>
+              Export Excel
+            </LegacyButton>
+          </div>
           {/* Old Frm_InvListDetail: transaction history on the left, purchase prices (GV_HPP) on the right */}
           <div className="flex-1 min-h-0 flex flex-col md:flex-row gap-2">
             <div className="md:flex-[737] min-w-0 min-h-[300px] flex flex-col gap-1">
               <LegacyGrid
                 isDark={isDark}
                 columns={detailBarangColumns}
-                rows={detailBarang.rows}
+                rows={detailBarangRows}
                 rowKey={(r) => r.id}
                 loading={detailBarang.loading}
                 emptyText="Belum ada riwayat transaksi."

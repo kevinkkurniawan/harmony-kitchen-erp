@@ -95,6 +95,27 @@ export function splitAtLastSync(rows: MovementRow[], lastSync: string | null): {
   return cut < 0 ? { after: rows, synced: [] } : { after: rows.slice(0, cut), synced: rows.slice(cut) };
 }
 
+/** "Sync On 9 Desember 2026" */
+export const syncOnLabel = (lastSync: string) => `Sync On ${SYNC_LABEL.format(new Date(lastSync.slice(0, 10)))}`;
+
+/**
+ * Stock card cut at the last stock opname / sync (Loki, 16 Dec: history before the opname is no longer used):
+ * the rows after it, then one "Sync On <date>" row whose Saldo is the stock the sync set. Newest first.
+ */
+export function cutAtLastSync(rows: MovementRow[], lastSync: string | null): MovementRow[] {
+  const { after, synced } = splitAtLastSync(rows, lastSync);
+  if (!lastSync || synced.length === 0) return rows;
+  return [...after, { id: 'sync', date: lastSync, transactionNo: syncOnLabel(lastSync), type: 'Sync', qtyIn: 0, qtyOut: 0, price: 0, balance: synced[0].balance }];
+}
+
+/** Monthly summary of a cut stock card: months after the sync, then the sync row with the synced stock as Qty. */
+export function groupCutByMonth(cut: MovementRow[]): MonthRow[] {
+  const sync = cut.find((r) => r.id === 'sync');
+  const months = groupMovementByMonth(cut.filter((r) => r.id !== 'sync'));
+  if (!sync?.date) return months;
+  return [...months, { key: 'sync', year: Number(sync.date.slice(0, 4)), month: 0, monthName: sync.transactionNo, qty: sync.balance }];
+}
+
 /** Full stock card of one item (limit 5000: enough for the monthly summary to cover every month). */
 export async function fetchMovement(inventoryId: string): Promise<{ rows: MovementRow[]; total: number; lastOpnameDate: string | null }> {
   const json = await fetch(`/api/inventory/${inventoryId}/movement?limit=5000`).then((r) => r.json());
@@ -165,7 +186,7 @@ export default function InventoryStockManager({ isDark, canViewPrice = false, ca
   // History up to the last sync is shown as one "Sync On <date>" row unless the user asks for all of it
   const [showSyncedHistory, setShowSyncedHistory] = useState(false);
   const { after: afterSync, synced } = useMemo(() => splitAtLastSync(ledger, lastOpnameDate), [ledger, lastOpnameDate]);
-  const syncLabel = lastOpnameDate ? `Sync On ${SYNC_LABEL.format(new Date(lastOpnameDate.slice(0, 10)))}` : '';
+  const syncLabel = lastOpnameDate ? syncOnLabel(lastOpnameDate) : '';
   const compress = synced.length > 0 && !showSyncedHistory;
   const ledgerRows = useMemo<MovementRow[]>(() => {
     if (!compress) return ledger;
