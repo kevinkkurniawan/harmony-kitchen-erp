@@ -364,7 +364,8 @@ test.describe('Master Barang E2E Suite (Admin Role)', () => {
     await page.keyboard.press('Backspace');
     await expect(retail).toHaveValue('');
     await page.keyboard.type('25000');
-    await expect(retail).toHaveValue('25000');
+    // A dot after every 3 digits while typing (Loki, 16 Dec)
+    await expect(retail).toHaveValue('25.000');
     // Kategori Grosir is small with Keterangan beside it on one row
     const kat = await page.getByLabel('Kategori Grosir :').boundingBox();
     const ket = await page.getByLabel('Keterangan :').boundingBox();
@@ -437,11 +438,14 @@ test.describe('Master Barang E2E Suite (Admin Role)', () => {
     const menu = page.locator('div.fixed.z-50').filter({ hasText: 'Hapus Barang' });
     await expect(menu.locator('button')).toHaveText(['Hapus Barang', 'Detail Barang', 'Stok Opname', 'Cetak Barcode']);
 
-    // Detail Barang window: Mode / No. Transaksi / Tgl. Transaksi / Masuk / Keluar
+    // Detail Barang window: Mode / No. Transaksi / Tgl. Transaksi / Masuk / Keluar / Saldo, exportable to Excel
     await menu.getByRole('button', { name: 'Detail Barang' }).click();
     const dialog = page.getByRole('dialog', { name: 'Detail Barang' });
-    await expect(dialog.locator('table').first().locator('thead th')).toHaveText(['Mode', 'No. Transaksi', 'Tgl. Transaksi', 'Masuk', 'Keluar']);
+    await expect(dialog.locator('table').first().locator('thead th')).toHaveText(['Mode', 'No. Transaksi', 'Tgl. Transaksi', 'Masuk', 'Keluar', 'Saldo']);
     await expect(dialog.locator('td', { hasText: 'MR-2026-0001' })).toBeVisible();
+    const download = page.waitForEvent('download');
+    await dialog.getByRole('button', { name: 'Export Excel' }).click();
+    expect((await download).suggestedFilename()).toMatch(/^Detail_Barang_.+\.xlsx$/);
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
 

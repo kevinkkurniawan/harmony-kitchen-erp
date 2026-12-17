@@ -8,11 +8,13 @@ import { useDebounce } from '@/hooks/useDebounce';
 import { normalizeInventoryName } from '@/lib/inventory-name';
 import { generateItemBarcode } from '@/lib/barcode';
 import { useConfirmDialog } from '@/components/ConfirmDialog';
+import MoneyInput from '@/components/MoneyInput';
+import PriceImportDialog from '@/components/PriceImportDialog';
 import {
   LegacyWindow, LegacyButton, LegacyGrid, LegacyPager, LegacyInput, LegacySelect, GroupBox, FieldRow, ContextMenu, menuAt,
-  fmtN0, lx, type LegacyColumn, type ContextMenuState,
+  fmtN0, fmtDate, lx, type LegacyColumn, type ContextMenuState,
 } from '@/components/legacy';
-import { fetchMovement, groupMovementByMonth, movementMonthKey, type MovementRow, type MonthRow } from '@/components/InventoryStockManager';
+import { fetchMovement, cutAtLastSync, groupCutByMonth, movementMonthKey, type MovementRow, type MonthRow } from '@/components/InventoryStockManager';
 
 /** Kategori Grosir from /api/inventory/lookups: an m_promo bundle (K1, K2, ...) with its qty band per Grosir tier */
 interface PromoBundle {
@@ -134,17 +136,21 @@ export default function MasterBarangManager({ isDark, mode = 'master', canViewPr
   const [isSubmittingOpname, setIsSubmittingOpname] = useState(false);
   const [movement, setMovement] = useState<MovementRow[]>([]);
   const [movementTotal, setMovementTotal] = useState(0);
+  const [movementSync, setMovementSync] = useState<string | null>(null);
   const [isLoadingMovement, setIsLoadingMovement] = useState(false);
   const [movementVersion, setMovementVersion] = useState(0);
   const [selectedMonth, setSelectedMonth] = useState<string | null>(null);
   const opnameInputRef = useRef<HTMLInputElement>(null);
 
   // "Detail Barang" window and "Laporan Stok" report
-  const [detailBarang, setDetailBarang] = useState<{ item: ERPProduct; rows: MovementRow[]; total: number; loading: boolean } | null>(null);
+  // rows = the full newest-first stock card; the window shows it cut at lastSync
+  const [detailBarang, setDetailBarang] = useState<{ item: ERPProduct; rows: MovementRow[]; total: number; lastSync: string | null; loading: boolean } | null>(null);
   // Purchase-price grid of "Detail Barang" (Admin only, like HPP)
   const [hppHistory, setHppHistory] = useState<{ itemId: string; rows: HppHistoryRow[]; loading: boolean } | null>(null);
   const [isStockReportOpen, setIsStockReportOpen] = useState(false);
   const [reportProducts, setReportProducts] = useState<ERPProduct[] | null>(null);
+  // "Import Harga": prices read back from an edited Export Data file (Loki, 16 Dec)
+  const [isPriceImportOpen, setIsPriceImportOpen] = useState(false);
 
   const addToast = useCallback((text: string, type: ToastMessage['type'] = 'success') => {
     const id = `${Date.now()}-${Math.random()}`;
@@ -247,6 +253,13 @@ export default function MasterBarangManager({ isDark, mode = 'master', canViewPr
     return () => { isMounted = false; };
   }, []);
 
+  // Short Kategori Grosir name for the grid and export: "K1"; a bundle without active bands shows its number
+  const bundleNames = useMemo(() => new Map(promoBundles.map((b) => [b.promoBundle, b.name])), [promoBundles]);
+  const bundleName = useCallback(
+    (bundle: number | undefined) => (bundle ? bundleNames.get(bundle) ?? `K${bundle}` : ''),
+    [bundleNames],
+  );
+
   // Monthly stock summary of the selected item, loaded only while "Show Detail" is open
   const selectedId = selectedProduct?.id ?? null;
   useEffect(() => {
@@ -257,16 +270,20 @@ export default function MasterBarangManager({ isDark, mode = 'master', canViewPr
     setMovementTotal(0);
     setSelectedMonth(null);
     fetchMovement(selectedId)
-      .then((result) => { if (isCurrent) { setMovement(result.rows); setMovementTotal(result.total); } })
+      .then((result) => { if (isCurrent) { setMovement(result.rows); setMovementTotal(result.total); setMovementSync(result.lastOpnameDate); } })
       .catch(() => { if (isCurrent) setMovement([]); })
       .finally(() => { if (isCurrent) setIsLoadingMovement(false); });
     return () => { isCurrent = false; };
   }, [showDetail, selectedId, movementVersion]);
 
-  const months = useMemo(() => groupMovementByMonth(movement), [movement]);
+  // History before the last stock opname / sync is cut to one "Sync On" row (Loki, 16 Dec)
+  const movementCut = useMemo(() => cutAtLastSync(movement, movementSync), [movement, movementSync]);
+  const months = useMemo(() => groupCutByMonth(movementCut), [movementCut]);
   const monthTransactions = useMemo(
-    () => (selectedMonth ? movement.filter((r) => movementMonthKey(r.date) === selectedMonth) : []),
-    [movement, selectedMonth],
+    () => (selectedMonth
+      ? movementCut.filter((r) => (selectedMonth === 'sync' ? r.id === 'sync' : r.id !== 'sync' && movementMonthKey(r.date) === selectedMonth))
+      : []),
+    [movementCut, selectedMonth],
   );
 
   const handleOpenCreate = useCallback(() => {
@@ -340,14 +357,14 @@ export default function MasterBarangManager({ isDark, mode = 'master', canViewPr
       addToast('Tidak ada data barang untuk diexport', 'warning');
       return;
     }
-    const headers = ['No. Barang', 'Barcode', 'Nama', 'Deskripsi', 'Kode', 'Stok', 'Harga Retail', 'Grosir 1', 'Grosir 2', 'Grosir 3', ...(canViewPrice ? ['Harga Beli', 'Total H.Stok'] : []), 'Total H.Jual', 'Aktif'];
+    const headers = ['No. Barang', 'Barcode', 'Nama', 'Deskripsi', 'Kode', 'Stok', 'Harga Retail', 'Grosir 1', 'Grosir 2', 'Grosir 3', ...(canViewPrice ? ['Harga Beli', 'Total H.Stok'] : []), 'Total H.Jual', 'Kat.', 'Aktif'];
     const rows = rowsToExport.map((p) => {
       const stock = Number(p.stokAkhir || 0);
       return [
         p.inventoryNo || '', p.barcode || '', p.inventoryName || '', p.description || '', p.kodeHarga || '', stock, Number(p.price || 0),
         Number(p.grosir1 || 0), Number(p.grosir2 || 0), Number(p.grosir3 || 0),
         ...(canViewPrice ? [Number(p.priceBuy || 0), stock * Number(p.priceBuy || 0)] : []),
-        stock * Number(p.price || 0), p.isActive ? 'Ya' : 'Tidak',
+        stock * Number(p.price || 0), bundleName(p.promoBundle), p.isActive ? 'Ya' : 'Tidak',
       ];
     });
     try {
@@ -499,11 +516,11 @@ Jika barang sudah punya riwayat transaksi, barang hanya akan dinonaktifkan agar 
 
   const openDetailBarang = async (product: ERPProduct) => {
     setSelectedProduct(product);
-    setDetailBarang({ item: product, rows: [], total: 0, loading: true });
+    setDetailBarang({ item: product, rows: [], total: 0, lastSync: null, loading: true });
     if (canViewPrice) loadHppHistory(product);
     try {
-      const { rows, total } = await fetchMovement(product.id);
-      setDetailBarang((prev) => (prev?.item.id === product.id ? { ...prev, rows, total, loading: false } : prev));
+      const { rows, total, lastOpnameDate } = await fetchMovement(product.id);
+      setDetailBarang((prev) => (prev?.item.id === product.id ? { ...prev, rows, total, lastSync: lastOpnameDate, loading: false } : prev));
     } catch {
       addToast('Gagal memuat detail barang', 'error');
       setDetailBarang((prev) => (prev?.item.id === product.id ? { ...prev, loading: false } : prev));
@@ -569,6 +586,11 @@ Jika barang sudah punya riwayat transaksi, barang hanya akan dinonaktifkan agar 
       key: 'totalRetailValue', caption: 'Total H.Jual', format: 'n0', footer: totals ? fmtN0(totals.retailValue) : '',
       render: (p) => fmtN0(Number(p.stokAkhir || 0) * Number(p.price || 0)),
     },
+    // Kategori Grosir (K1, K2, ...) right before Aktif (Loki, 16 Dec)
+    {
+      key: 'promoBundle', caption: 'Kat.', align: 'center', width: 44, sortKey: 'promoBundle',
+      render: (p) => bundleName(p.promoBundle),
+    },
     {
       key: 'isActive', caption: 'Aktif', align: 'center', width: 44,
       render: (p) => (
@@ -604,7 +626,38 @@ Jika barang sudah punya riwayat transaksi, barang hanya akan dinonaktifkan agar 
     { key: 'date', caption: 'Tgl. Transaksi', format: 'date' },
     { key: 'qtyIn', caption: 'Masuk', format: 'n0' },
     { key: 'qtyOut', caption: 'Keluar', format: 'n0' },
+    { key: 'balance', caption: 'Saldo', format: 'n0' },
   ];
+  const detailBarangRows = useMemo(
+    () => (detailBarang ? cutAtLastSync(detailBarang.rows, detailBarang.lastSync) : []),
+    [detailBarang],
+  );
+
+  // Detail Barang "Export Excel" (Loki, 16 Dec): the in/out history on screen, oldest first like a stock card
+  const exportDetailBarang = async () => {
+    if (!detailBarang || detailBarangRows.length === 0) return;
+    const { item } = detailBarang;
+    const headers = ['Mode', 'No. Transaksi', 'Tgl. Transaksi', 'Masuk', 'Keluar', 'Saldo'];
+    const rows = [...detailBarangRows].reverse().map((r) => [
+      r.type, r.transactionNo, r.date ? fmtDate(r.date) : '', r.qtyIn || 0, r.qtyOut || 0, r.balance,
+    ]);
+    try {
+      const XLSX = await import('xlsx');
+      const worksheet = XLSX.utils.aoa_to_sheet([
+        [`${item.inventoryNo || item.barcode || ''} ${item.inventoryName}`.trim()],
+        [],
+        headers,
+        ...rows,
+      ]);
+      worksheet['!cols'] = [{ wch: 26 }, { wch: 28 }, { wch: 14 }, { wch: 10 }, { wch: 10 }, { wch: 10 }];
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(workbook, worksheet, 'Detail Barang');
+      const code = (item.inventoryNo || item.barcode || item.id).replace(/[\\/:*?"<>|]/g, '_');
+      XLSX.writeFile(workbook, `Detail_Barang_${code}_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    } catch {
+      addToast('Gagal membuat file Excel.', 'error');
+    }
+  };
 
   // Old Frm_InvListDetail GV_HPP: No. Pembelian | Tgl. Beli | Supplier | Harga Beli
   const hppHistoryColumns: LegacyColumn<HppHistoryRow>[] = [
@@ -640,7 +693,15 @@ Jika barang sudah punya riwayat transaksi, barang hanya akan dinonaktifkan agar 
 
   // Number fields show 0 as empty (grey 0 placeholder) so backspace really clears them (Luki, 11 Dec); empty saves 0
   type NumKey = 'price' | 'priceBuy' | 'grosir1' | 'grosir2' | 'grosir3' | 'stokAwal';
-  const numInput = (key: NumKey, label: string, integer = false) => (
+  // Prices get a dot every 3 digits while typing (Loki, 16 Dec); Stok Awal stays a plain number
+  const numInput = (key: NumKey, label: string, integer = false) => key !== 'stokAwal' ? (
+    <MoneyInput
+      isDark={isDark}
+      aria-label={label}
+      value={formData[key]}
+      onValueChange={(v) => setFormData({ ...formData, [key]: v })}
+    />
+  ) : (
     <LegacyInput
       isDark={isDark}
       type="number"
@@ -773,6 +834,7 @@ Jika barang sudah punya riwayat transaksi, barang hanya akan dinonaktifkan agar 
           <div className="flex items-center gap-2 sm:ml-auto">
             <LegacyButton isDark={isDark} onClick={openStockReport}>Laporan Stok</LegacyButton>
             <LegacyButton isDark={isDark} onClick={exportToExcel}>Export Data</LegacyButton>
+            {!readOnly && <LegacyButton isDark={isDark} onClick={() => setIsPriceImportOpen(true)}>Import Harga</LegacyButton>}
           </div>
         </>
       }
@@ -921,14 +983,19 @@ Jika barang sudah punya riwayat transaksi, barang hanya akan dinonaktifkan agar 
           onClose={() => { setDetailBarang(null); setHppHistory(null); }}
           className={canViewPrice ? 'max-w-6xl' : 'max-w-3xl'}
         >
-          <div className="font-bold text-[13px]">{detailBarang.item.inventoryName}</div>
+          <div className="flex items-center gap-2">
+            <div className="font-bold text-[13px] mr-auto">{detailBarang.item.inventoryName}</div>
+            <LegacyButton isDark={isDark} disabled={detailBarang.loading || detailBarangRows.length === 0} onClick={exportDetailBarang}>
+              Export Excel
+            </LegacyButton>
+          </div>
           {/* Old Frm_InvListDetail: transaction history on the left, purchase prices (GV_HPP) on the right */}
           <div className="flex-1 min-h-0 flex flex-col md:flex-row gap-2">
             <div className="md:flex-[737] min-w-0 min-h-[300px] flex flex-col gap-1">
               <LegacyGrid
                 isDark={isDark}
                 columns={detailBarangColumns}
-                rows={detailBarang.rows}
+                rows={detailBarangRows}
                 rowKey={(r) => r.id}
                 loading={detailBarang.loading}
                 emptyText="Belum ada riwayat transaksi."
@@ -951,6 +1018,18 @@ Jika barang sudah punya riwayat transaksi, barang hanya akan dinonaktifkan agar 
             )}
           </div>
         </LegacyDialog>
+      )}
+
+      {isPriceImportOpen && (
+        <PriceImportDialog
+          isDark={isDark}
+          onClose={() => setIsPriceImportOpen(false)}
+          onSaved={(count) => {
+            setIsPriceImportOpen(false);
+            addToast(`${count} harga barang berhasil diperbarui`, 'success');
+            reloadProducts();
+          }}
+        />
       )}
 
       {isStockReportOpen && (

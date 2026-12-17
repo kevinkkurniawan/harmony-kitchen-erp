@@ -61,7 +61,7 @@ export async function GET(req: Request) {
     const SORTABLE: Record<string, string> = {
       inventoryNo: 'inventoryno', barcode: 'barcode', inventoryName: 'inventoryname', description: 'description',
       price: 'price', grosir1: 'grosir1', grosir2: 'grosir2', grosir3: 'grosir3', stokAkhir: 'stokupdate',
-      uomName: 'uomname', id: 'id',
+      uomName: 'uomname', id: 'id', promoBundle: 'promobundle',
       ...(mayViewHpp ? { hpp: 'hpp' } : {}),
     };
     const sortCol = SORTABLE[searchParams.get('sort') || ''];

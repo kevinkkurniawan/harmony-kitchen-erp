@@ -9,6 +9,7 @@ import { getTodayBangkok } from '@/lib/date-utils';
 import { receiptLineAmounts, receiptHeaderAmounts, dueDateFromTerm } from '@/lib/receipt-totals';
 import { useConfirmDialog } from '@/components/ConfirmDialog';
 import IntegerCellInput from '@/components/IntegerCellInput';
+import MoneyInput from '@/components/MoneyInput';
 import { InputSupplierDialog, DailyReportDialog, CashPaymentDialog, StockDialog, PaidToggle } from '@/components/PenerimaanBarangDialogs';
 import {
   LegacyWindow,
@@ -672,8 +673,8 @@ export default function PenerimaanBarangHargaManager({ isDark, canViewPrice = fa
     {
       key: 'price', caption: 'Harga', align: 'right', width: 120,
       render: (it) => isViewing ? money(it.price) : (
-        <input type="number" min={0} value={it.price ?? 0} aria-label={`Harga ${it.inventoryName}`}
-          onChange={(e) => updateLine(it.inventoryId, { price: parseFloat(e.target.value) || 0 })}
+        <MoneyInput value={it.price} aria-label={`Harga ${it.inventoryName}`}
+          onValueChange={(price) => updateLine(it.inventoryId, { price })}
           className={`w-24 ${numInput}`} />
       ),
     },
@@ -683,8 +684,8 @@ export default function PenerimaanBarangHargaManager({ isDark, canViewPrice = fa
     {
       key: 'discRp', caption: 'Disc (Rp)', align: 'right', width: 100,
       render: (it) => isViewing ? money(it.discRp) : (
-        <input type="number" min={0} value={it.discRp ?? 0} aria-label={`Disc (Rp) ${it.inventoryName}`}
-          onChange={(e) => updateLine(it.inventoryId, { discRp: Math.max(0, parseFloat(e.target.value) || 0) })}
+        <MoneyInput value={it.discRp} aria-label={`Disc (Rp) ${it.inventoryName}`}
+          onValueChange={(discRp) => updateLine(it.inventoryId, { discRp })}
           className={`w-20 ${numInput}`} />
       ),
     },
@@ -1019,8 +1020,8 @@ export default function PenerimaanBarangHargaManager({ isDark, canViewPrice = fa
                   {viewed && !canViewPrice ? (
                     <LegacyInput isDark={isDark} readOnly aria-label="Uang Muka" className="text-right tabular-nums" value={MASK} />
                   ) : (
-                    <LegacyInput isDark={isDark} type="number" min={0} readOnly={ro} aria-label="Uang Muka" className="text-right tabular-nums"
-                      value={form.downPayment} onChange={(e) => setField('downPayment', Math.max(0, parseFloat(e.target.value) || 0))} />
+                    <MoneyInput isDark={isDark} readOnly={ro} aria-label="Uang Muka" className="text-right tabular-nums"
+                      value={form.downPayment} onValueChange={(v) => setField('downPayment', v)} />
                   )}
                 </FieldRow>
                 <FieldRow label="Saldo Terhutang :" isDark={isDark} labelWidth="w-32">
